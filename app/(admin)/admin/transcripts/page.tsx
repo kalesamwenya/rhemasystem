@@ -52,7 +52,7 @@ export default function TranscriptsPage() {
   }, [search, transcripts]);
 
   const openTranscript = async (transcript: TranscriptRecord) => {
-    const preview = window.open(api.students.adminTranscriptPdfUrl(transcript.student_id), '_blank');
+    const preview = window.open('', '_blank');
     if (!preview) {
       setError('Allow pop-ups to open the transcript PDF.');
       return;
@@ -60,7 +60,21 @@ export default function TranscriptsPage() {
 
     setOpeningStudentId(transcript.student_id);
     setError('');
-    setOpeningStudentId('');
+    try {
+      const pdf = await api.students.adminTranscriptPdf(transcript.student_id);
+      const pdfUrl = URL.createObjectURL(pdf);
+      if (preview.closed) {
+        URL.revokeObjectURL(pdfUrl);
+        return;
+      }
+      preview.location.replace(pdfUrl);
+      window.setTimeout(() => URL.revokeObjectURL(pdfUrl), 60000);
+    } catch (cause) {
+      preview.close();
+      setError(messageOf(cause, 'Unable to open the stored transcript PDF.'));
+    } finally {
+      setOpeningStudentId('');
+    }
   };
 
   return (

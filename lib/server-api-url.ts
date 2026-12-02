@@ -1,4 +1,4 @@
-const PRODUCTION_API_URL = 'https://systemtest.citydrivehire.com';
+const PRODUCTION_API_URL = 'https://academyapi.emitdev.com';
 
 export function getServerApiBaseUrl(): string {
   const configuredUrl = process.env.NEXT_PUBLIC_API_URL?.trim() || PRODUCTION_API_URL;

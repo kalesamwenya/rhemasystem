@@ -97,6 +97,8 @@ export async function createBrandedPdfBlob(data: BrandedPdfDocument): Promise<Bl
     : '';
   const generatedDate = new Date().toLocaleString();
   const element = document.createElement('div');
+  const elementId = `branded-pdf-${crypto.randomUUID()}`;
+  element.id = elementId;
   element.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;background:#fff;color:#0f172a;font-family:Arial,sans-serif;';
   element.innerHTML = `
     <article class="document">
@@ -126,7 +128,19 @@ export async function createBrandedPdfBlob(data: BrandedPdfDocument): Promise<Bl
     const pdf = await html2pdf().set({
       margin: 8,
       image: { type: 'jpeg', quality: 0.98 },
-      html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+      html2canvas: {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        onclone: (clonedDocument: Document) => {
+          const clonedElement = clonedDocument.querySelector<HTMLDivElement>(`.html2pdf__container #${elementId}`);
+          if (!clonedElement) throw new Error('The branded document could not be prepared for PDF rendering.');
+          clonedElement.style.position = 'static';
+          clonedElement.style.left = 'auto';
+          clonedElement.style.top = 'auto';
+          clonedElement.style.width = '794px';
+        },
+      },
       jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
     }).from(element).outputPdf('blob');
     if (!(pdf instanceof Blob)) throw new Error('The PDF generator returned an invalid document.');

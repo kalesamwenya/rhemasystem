@@ -95,7 +95,7 @@ export function normalizeAdminRole(value: string): AdminRole | null {
 export function canAccessAdminModule(roleValue: string, department: string, module: AdminModule): boolean {
   const role = normalizeAdminRole(roleValue);
   if (!role) return false;
-  if (module === 'transcripts') return isTranscriptDepartment(department);
+  if (module === 'transcripts') return role === 'it' || isTranscriptDepartment(department);
   if (module === 'staff-access') return isItDepartment(department);
   if (module === 'id-cards') {
     return role === 'owner' || role === 'administrator' || role === 'it'

@@ -215,13 +215,27 @@ export default function GradeAssemblyPage() {
     }
     setExportingTranscript(true);
     setError('');
-    const preview = window.open(api.students.adminTranscriptPdfUrl(selectedStudent.student_id), '_blank');
+    const preview = window.open('', '_blank');
     if (!preview) {
       setError('Allow pop-ups to open the transcript PDF.');
       setExportingTranscript(false);
       return;
     }
-    setExportingTranscript(false);
+    try {
+      const pdf = await api.students.adminTranscriptPdf(selectedStudent.student_id);
+      const pdfUrl = URL.createObjectURL(pdf);
+      if (preview.closed) {
+        URL.revokeObjectURL(pdfUrl);
+        return;
+      }
+      preview.location.replace(pdfUrl);
+      window.setTimeout(() => URL.revokeObjectURL(pdfUrl), 60000);
+    } catch (cause) {
+      preview.close();
+      setError(messageOf(cause, 'Unable to open the stored transcript PDF.'));
+    } finally {
+      setExportingTranscript(false);
+    }
   };
 
   return (

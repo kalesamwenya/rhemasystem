@@ -1342,6 +1342,9 @@ export default function AdminPaymentsPage() {
                               <button type="button" onClick={() => handleInvoiceFile(record, 'download')} className="inline-flex items-center gap-1 rounded-lg border border-blue-200 px-2.5 py-2 text-xs font-semibold text-blue-900 hover:bg-blue-50" aria-label={`Download invoice for ${record.reference}`}>
                                 <Download className="h-3.5 w-3.5" />PDF
                               </button>
+                              {record.status === 'posted' && <button type="button" onClick={() => void handleChargeInvoice(record)} disabled={invoiceActionId !== null} className="inline-flex items-center gap-1 rounded-lg border border-amber-200 px-2.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-50 disabled:opacity-50" aria-label={`Regenerate and resend invoice for ${record.reference}`}>
+                                {invoiceActionId === record.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}Regenerate &amp; resend
+                              </button>}
                             </div>
                           ) : record.status === 'posted' ? (
                             <button type="button" onClick={() => void handleChargeInvoice(record)} disabled={invoiceActionId !== null} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 px-2.5 py-2 text-xs font-semibold text-blue-900 hover:bg-blue-50 disabled:opacity-50" aria-label={`Create invoice for ${record.reference}`}>
@@ -1731,6 +1734,9 @@ export default function AdminPaymentsPage() {
                                     <button type="button" onClick={() => handleInvoiceFile(record, 'download')} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 px-3 py-2 text-xs font-bold text-blue-900 hover:bg-blue-50">
                                       <Download className="h-4 w-4" />PDF
                                     </button>
+                                    {record.status === 'posted' && <button type="button" onClick={() => void handleChargeInvoice(record)} disabled={invoiceActionId !== null} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 px-3 py-2 text-xs font-bold text-amber-900 hover:bg-amber-50 disabled:opacity-50" aria-label={`Regenerate and resend invoice for ${record.reference}`}>
+                                      {invoiceActionId === record.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}Regenerate &amp; resend
+                                    </button>}
                                   </div>
                                 ) : record.status === 'posted' ? (
                                   <button type="button" onClick={() => void handleChargeInvoice(record)} disabled={invoiceActionId !== null} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 px-3 py-2 text-xs font-bold text-blue-900 hover:bg-blue-50 disabled:opacity-50">

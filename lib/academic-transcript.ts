@@ -142,7 +142,7 @@ function transcriptHtml(
     </article>
     <style>
       *{box-sizing:border-box}
-      .transcript-page{position:relative;display:flex;flex-direction:column;isolation:isolate;width:794px;min-height:1122px;padding:30px 34px 24px;overflow:hidden;border:1px solid #d5deea;background:#fff;color:#152b3c;font-family:Arial,Helvetica,sans-serif;break-after:page;page-break-after:always}
+      .transcript-page{position:relative;display:flex;flex-direction:column;isolation:isolate;width:794px;min-height:1122px;padding:30px 34px 24px;overflow:hidden;border:1px solid #d5deea;background:#fff;color:#152b3c;font-family:Arial,Helvetica,sans-serif}
       .transcript-page>*:not(.watermark){position:relative;z-index:1}
       .watermark{position:absolute;z-index:0;top:44%;left:50%;width:100%;transform:translate(-50%,-50%) rotate(-24deg);text-align:center;white-space:nowrap;color:rgba(30,58,138,.055);font-size:58px;font-weight:900;letter-spacing:7px}
       .masthead{display:flex;align-items:center;gap:14px;padding-bottom:16px;border-bottom:4px solid #1e3a8a}
@@ -209,12 +209,13 @@ export async function createAcademicTranscriptPdf(
         backgroundColor: '#ffffff',
         logging: false,
         onclone: (clonedDocument: Document) => {
-          const clonedSource = clonedDocument.getElementById(sourceId);
+          const clonedSource = clonedDocument.querySelector<HTMLDivElement>(`.html2pdf__container #${sourceId}`);
           if (!clonedSource) throw new Error('The transcript could not be prepared for PDF rendering.');
           clonedSource.style.position = 'static';
           clonedSource.style.left = 'auto';
           clonedSource.style.top = 'auto';
           clonedSource.style.width = '794px';
+          clonedSource.style.visibility = 'visible';
         },
       },
       jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
