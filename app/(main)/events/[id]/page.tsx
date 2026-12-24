@@ -100,7 +100,7 @@ export default function EventDetailPage() {
                     amount: Number(event.price),
                     currency: event.currency || 'ZMW',
                     reference,
-                    gateway: 'Flutterwave',
+                    gateway: response.data?.checkout?.provider ?? 'online payment',
                     gateway_transaction_id: String(result.transaction_id),
                     created_at: new Date().toISOString(),
                     items: [{ description: `Registration for ${event.title}`, quantity: 1, amount: Number(event.price) }],

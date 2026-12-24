@@ -218,7 +218,7 @@ function StorePageContent() {
         }
         const transactionId = String(transaction.transaction_id ?? "");
         if (!transactionId || transaction.tx_ref !== purchaseReference) {
-          setCheckoutError(`Flutterwave returned invalid payment details. Keep reference ${purchaseReference} and contact the school office; the order has not been marked paid.`);
+          setCheckoutError(`${checkout.provider} returned invalid payment details. Keep reference ${purchaseReference} and contact the school office; the order has not been marked paid.`);
           setCheckoutSubmitting(false);
           return;
         }
@@ -235,7 +235,7 @@ function StorePageContent() {
               amount: Number(checkout.amount),
               currency: checkout.currency || storeCurrency,
               reference: purchaseReference,
-              gateway: "Flutterwave",
+              gateway: checkout.provider,
               gateway_transaction_id: transactionId,
               created_at: new Date().toISOString(),
               items: [

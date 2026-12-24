@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Bell, CalendarRange, CheckCircle2, CreditCard, Database, GraduationCap, Save, ShieldCheck, Wallet, XCircle } from 'lucide-react';
+import { Bell, CalendarRange, CreditCard, Database, GraduationCap, Save, ShieldCheck, Wallet } from 'lucide-react';
 import { api } from '@/lib/api';
 
 type TermDates = {
@@ -19,6 +19,23 @@ type CohortFeePlan = {
   missedAssignment: number;
   audioRecording: number;
 };
+
+type GatewayProvider = 'flutterwave' | 'dpo' | 'pesapal';
+
+type PaymentGatewayConfiguration = {
+  active_provider: GatewayProvider;
+  currency: string;
+  configuration_error?: string | null;
+  flutterwave_webhook_url?: string | null;
+  providers: Record<GatewayProvider, {
+    configured: boolean;
+    ready: boolean;
+    environment: 'sandbox' | 'production';
+    active: boolean;
+  }>;
+};
+
+type GatewayCredentialFields = Record<GatewayProvider, Record<string, string>>;
 
 type SettingsState = {
   admissions: {
@@ -44,6 +61,23 @@ type SettingsState = {
     credentialsMatch: boolean;
     mode: 'test' | 'live' | 'unconfigured' | 'mismatched';
   };
+};
+
+const gatewayFields: Record<GatewayProvider, Array<{ name: string; label: string }>> = {
+  flutterwave: [
+    { name: 'client_id', label: 'v4 client ID' },
+    { name: 'client_secret', label: 'v4 client secret' },
+    { name: 'encryption_key', label: 'v4 encryption key (base64)' },
+  ],
+  dpo: [
+    { name: 'company_token', label: 'Company token' },
+    { name: 'service_type_id', label: 'Service type ID' },
+  ],
+  pesapal: [
+    { name: 'consumer_key', label: 'Consumer key' },
+    { name: 'consumer_secret', label: 'Consumer secret' },
+    { name: 'ipn_id', label: 'Registered IPN ID' },
+  ],
 };
 
 const defaultTerms: Record<string, TermDates> = {
@@ -144,6 +178,16 @@ export default function SettingsHub() {
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [messageIsError, setMessageIsError] = useState(false);
+  const [gatewayConfig, setGatewayConfig] = useState<PaymentGatewayConfiguration | null>(null);
+  const [gatewayCredentials, setGatewayCredentials] = useState<GatewayCredentialFields>({
+    flutterwave: {},
+    dpo: {},
+    pesapal: {},
+  });
+  const [gatewayBusy, setGatewayBusy] = useState(false);
+  const [gatewayTestBusy, setGatewayTestBusy] = useState(false);
+  const [gatewayFeedback, setGatewayFeedback] = useState('');
+  const [gatewayFeedbackIsError, setGatewayFeedbackIsError] = useState(false);
 
   const navItems = [
     { name: 'Admissions', icon: GraduationCap },
@@ -190,6 +234,26 @@ export default function SettingsHub() {
             mode: data.paymentGateway?.mode ?? 'unconfigured',
           },
         });
+        try {
+          const gatewayBody = await api.paymentGateways.getConfig() as {
+            data?: PaymentGatewayConfiguration;
+          };
+          if (gatewayBody?.data) {
+            setGatewayConfig(gatewayBody.data);
+            setSettings((current) => ({
+              ...current,
+              paymentGateway: {
+                ...current.paymentGateway,
+                currency: gatewayBody.data?.currency ?? current.paymentGateway.currency,
+              },
+            }));
+          }
+        } catch (gatewayError) {
+          setGatewayFeedbackIsError(true);
+          setGatewayFeedback(gatewayError instanceof Error
+            ? gatewayError.message
+            : 'Only the IT department can manage payment gateway settings.');
+        }
       } catch (error) {
         setMessageIsError(true);
         setMessage(error instanceof Error ? error.message : 'Unable to load school settings.');
@@ -276,10 +340,6 @@ export default function SettingsHub() {
           terms: settings.terms,
           cohortPricing: settings.cohortPricing,
           assessmentPricing: settings.assessmentPricing,
-          paymentGateway: {
-            provider: 'flutterwave',
-            currency: settings.paymentGateway.currency,
-          },
       });
       setMessage('School settings were saved successfully.');
     } catch (error) {
@@ -287,6 +347,56 @@ export default function SettingsHub() {
       setMessage(error instanceof Error ? error.message : 'Unable to save configurations.');
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleSaveGateway = async () => {
+    if (!gatewayConfig) return;
+    setGatewayBusy(true);
+    setGatewayFeedback('');
+    setGatewayFeedbackIsError(false);
+    try {
+      const response = await api.paymentGateways.saveConfig({
+        active_provider: gatewayConfig.active_provider,
+        currency: gatewayConfig.currency,
+        environment: gatewayConfig.providers[gatewayConfig.active_provider].environment,
+        credentials: gatewayCredentials[gatewayConfig.active_provider],
+      }) as { data?: PaymentGatewayConfiguration; message?: string };
+      if (response.data) {
+        setGatewayConfig(response.data);
+        setSettings((current) => ({
+          ...current,
+          paymentGateway: { ...current.paymentGateway, currency: response.data?.currency ?? current.paymentGateway.currency },
+        }));
+      }
+      setGatewayCredentials((current) => ({
+        ...current,
+        [gatewayConfig.active_provider]: {},
+      }));
+      setGatewayFeedback(response.message ?? 'Payment gateway settings saved.');
+    } catch (error) {
+      setGatewayFeedbackIsError(true);
+      setGatewayFeedback(error instanceof Error ? error.message : 'Unable to save payment gateway settings.');
+    } finally {
+      setGatewayBusy(false);
+    }
+  };
+
+  const handleTestGateway = async () => {
+    if (!gatewayConfig) return;
+    setGatewayTestBusy(true);
+    setGatewayFeedback('');
+    setGatewayFeedbackIsError(false);
+    try {
+      const response = await api.paymentGateways.testConnection(gatewayConfig.active_provider) as {
+        message?: string;
+      };
+      setGatewayFeedback(response.message ?? 'Payment provider connection test succeeded.');
+    } catch (error) {
+      setGatewayFeedbackIsError(true);
+      setGatewayFeedback(error instanceof Error ? error.message : 'Payment provider connection test failed.');
+    } finally {
+      setGatewayTestBusy(false);
     }
   };
 
@@ -324,7 +434,7 @@ export default function SettingsHub() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-sm font-black text-slate-900">Application fee</p>
-            <p className="mt-1 text-xs leading-5 text-slate-600">Choose whether an application fee is charged. Applicants pay enabled fees online through Flutterwave.</p>
+            <p className="mt-1 text-xs leading-5 text-slate-600">Choose whether an application fee is charged. Applicants pay enabled fees through the active online provider.</p>
           </div>
           <label className="flex items-center gap-2 text-sm font-bold text-slate-800">
             <input
@@ -551,9 +661,15 @@ export default function SettingsHub() {
   );
 
   const renderPayments = () => {
-    const secretReady = settings.paymentGateway.secretKeyConfigured;
-    const publicKeyReady = settings.paymentGateway.publicKeyConfigured;
-    const credentialsMatch = settings.paymentGateway.credentialsMatch;
+    if (!gatewayConfig) {
+      return (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-900">
+          Payment gateway administration is available to the IT department and system administrators.
+        </section>
+      );
+    }
+    const activeProvider = gatewayConfig.active_provider;
+    const providerStatus = gatewayConfig.providers[activeProvider];
     return (
       <div className="space-y-5">
         <section className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
@@ -562,24 +678,39 @@ export default function SettingsHub() {
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-orange-700"><CreditCard className="h-5 w-5" /></div>
               <div>
                 <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Global payment provider</p>
-                <h3 className="text-lg font-black text-slate-900">Flutterwave checkout</h3>
-                <p className="mt-1 max-w-xl text-sm leading-6 text-slate-600">One gateway and currency for student tuition, assessment fees, audio purchases and admin-initiated payments.</p>
+                <h3 className="text-lg font-black text-slate-900">Online payment settings</h3>
+                <p className="mt-1 max-w-xl text-sm leading-6 text-slate-600">Choose one provider for new online checkouts. Existing pending transactions remain attached to the provider that created them.</p>
               </div>
             </div>
-            <span className={`rounded-full px-3 py-1.5 text-xs font-bold ${credentialsMatch ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
-              {credentialsMatch ? 'Gateway connected' : 'Setup required'}
+            <span className={`rounded-full px-3 py-1.5 text-xs font-bold ${providerStatus.ready ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+              {providerStatus.ready ? 'Credentials ready' : 'Setup required'}
             </span>
           </div>
 
           <div className="mt-5 grid gap-4 md:grid-cols-2">
             <label className="block text-[10px] font-bold uppercase tracking-[0.15em] text-slate-500">
+              Active payment gateway
+              <select
+                value={activeProvider}
+                onChange={(event) => {
+                  const provider = event.target.value as GatewayProvider;
+                  setGatewayConfig((current) => current ? { ...current, active_provider: provider } : current);
+                  setGatewayFeedback('');
+                }}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-slate-400"
+              >
+                <option value="flutterwave">Flutterwave v4 — {gatewayConfig.providers.flutterwave.ready ? 'ready' : gatewayConfig.providers.flutterwave.configured ? 'check credentials' : 'setup required'}</option>
+                <option value="dpo">DPO Pay by Network — {gatewayConfig.providers.dpo.ready ? 'ready' : gatewayConfig.providers.dpo.configured ? 'check credentials' : 'setup required'}</option>
+                <option value="pesapal">Pesapal — {gatewayConfig.providers.pesapal.ready ? 'ready' : gatewayConfig.providers.pesapal.configured ? 'check credentials' : 'setup required'}</option>
+              </select>
+            </label>
+            <label className="block text-[10px] font-bold uppercase tracking-[0.15em] text-slate-500">
               Payment currency
               <select
-                value={settings.paymentGateway.currency}
-                onChange={(event) => setSettings((current) => ({
-                  ...current,
-                  paymentGateway: { ...current.paymentGateway, currency: event.target.value },
-                }))}
+                value={gatewayConfig.currency}
+                onChange={(event) => setGatewayConfig((current) => current
+                  ? { ...current, currency: event.target.value }
+                  : current)}
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-slate-400"
               >
                 {[
@@ -593,36 +724,98 @@ export default function SettingsHub() {
                 ].map(([currency, label]) => <option key={currency} value={currency}>{label}</option>)}
               </select>
             </label>
-
-            <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-              <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
-              <div>
-                <p className="text-xs font-bold text-emerald-900">Online payments connect automatically</p>
-                <p className="mt-1 text-[11px] text-emerald-800">Student checkouts use the Flutterwave credentials configured in the PHP API. No permission switch is required.</p>
-              </div>
-            </div>
+            <label className="block text-[10px] font-bold uppercase tracking-[0.15em] text-slate-500">
+              Environment
+              <select
+                value={providerStatus.environment}
+                onChange={(event) => setGatewayConfig((current) => current ? {
+                  ...current,
+                  providers: {
+                    ...current.providers,
+                    [activeProvider]: {
+                      ...current.providers[activeProvider],
+                      environment: event.target.value as 'sandbox' | 'production',
+                    },
+                  },
+                } : current)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-slate-400"
+              >
+                <option value="sandbox">Sandbox / test</option>
+                <option value="production">Production / live</option>
+              </select>
+            </label>
           </div>
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between gap-4">
             <div>
-              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Server credentials</p>
-              <h3 className="mt-1 text-base font-black text-slate-900">Secure Flutterwave connection</h3>
+              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Encrypted provider credentials</p>
+              <h3 className="mt-1 text-base font-black capitalize text-slate-900">
+                {activeProvider === 'dpo' ? 'DPO Pay by Network' : activeProvider === 'pesapal' ? 'Pesapal API 3.0' : 'Flutterwave v4'}
+              </h3>
             </div>
-            <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${settings.paymentGateway.mode === 'live' ? 'bg-rose-100 text-rose-700' : settings.paymentGateway.mode === 'test' ? 'bg-sky-100 text-sky-700' : 'bg-amber-100 text-amber-700'}`}>
-              {settings.paymentGateway.mode === 'unconfigured' ? 'keys missing' : settings.paymentGateway.mode === 'mismatched' ? 'keys mismatch' : `${settings.paymentGateway.mode} mode`}
+            <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${providerStatus.configured ? 'bg-sky-100 text-sky-700' : 'bg-amber-100 text-amber-700'}`}>
+              {providerStatus.configured ? 'Credentials stored' : 'Credentials missing'}
             </span>
           </div>
-          <div className="mt-4 space-y-2 text-sm">
-            <p className="flex items-center gap-2 text-slate-700">{secretReady ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <XCircle className="h-4 w-4 text-rose-600" />} Flutterwave secret key {secretReady ? 'configured' : 'missing'}</p>
-            <p className="flex items-center gap-2 text-slate-700">{publicKeyReady ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <XCircle className="h-4 w-4 text-rose-600" />} Flutterwave public key {publicKeyReady ? 'configured' : 'missing'}</p>
-            {settings.paymentGateway.mode === 'mismatched' && <p className="text-xs font-semibold text-rose-700">Use matching test keys or matching live keys. Checkout remains disabled until both key modes match.</p>}
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            {gatewayFields[activeProvider].map((field) => (
+              <label key={field.name} className="block text-[10px] font-bold uppercase tracking-[0.15em] text-slate-500">
+                {field.label}
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={gatewayCredentials[activeProvider][field.name] ?? ''}
+                  onChange={(event) => setGatewayCredentials((current) => ({
+                    ...current,
+                    [activeProvider]: {
+                      ...current[activeProvider],
+                      [field.name]: event.target.value,
+                    },
+                  }))}
+                  placeholder={providerStatus.configured ? 'Leave blank to keep the saved value' : 'Enter value'}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-slate-400"
+                />
+              </label>
+            ))}
           </div>
           <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-5 text-amber-950">
-            Checkout opens securely inside this portal. Configure matching <code className="font-bold">FLW_PUBLIC_KEY</code> and <code className="font-bold">FLW_SECRET_KEY</code> values in the PHP hosting environment. The public key is used only to open Flutterwave Inline Checkout; the secret key stays on the server for transaction verification. No checkout redirect URL is required. Use test keys for test mode and live keys only after successful test payments.
+            Credentials are encrypted in the PHP API database and are never returned to the browser. Set <code className="font-bold">PAYMENT_CONFIG_ENCRYPTION_KEY</code> on the PHP server before saving credentials; this server key is separate from Flutterwave&apos;s v4 encryption key below. Keep it stable and backed up. If the server key was lost, set a new valid key and enter every required provider credential to replace the unreadable saved values. Flutterwave v4 requires a v4 client ID, client secret, and base64 AES-256 key. Pesapal requires a registered IPN ID. DPO callbacks require <code className="font-bold">PAYMENT_API_BASE_URL</code> to point to the public HTTPS API origin.
           </div>
-          <p className="mt-3 text-[11px] leading-5 text-slate-500">Changing the currency affects new checkouts and newly generated charges. Existing ledger entries retain their original transaction currency.</p>
+          {gatewayConfig.configuration_error && (
+            <p className="mt-3 rounded-xl border border-red-200 bg-red-50 p-4 text-xs font-semibold text-red-800" role="alert">
+              {gatewayConfig.configuration_error}
+            </p>
+          )}
+          {activeProvider === 'flutterwave' && (
+            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-700">
+              <p className="font-black uppercase tracking-wider text-slate-500">Flutterwave webhook URL</p>
+              <code className="mt-1 block break-all font-semibold text-slate-900">
+                {gatewayConfig.flutterwave_webhook_url || 'Set PAYMENT_API_BASE_URL on the PHP server to display the webhook URL.'}
+              </code>
+              <p className="mt-2">
+                Register this URL in Flutterwave Dashboard → Settings → Webhooks. Set the same private secret hash in Flutterwave and as <code className="font-bold">FLUTTERWAVE_WEBHOOK_SECRET_HASH</code> on the PHP server only.
+              </p>
+            </div>
+          )}
+          {activeProvider === 'dpo' && providerStatus.environment === 'sandbox' && (
+            <p className="mt-3 text-[11px] leading-5 text-slate-500">DPO sandbox connection testing creates a short-lived, unpaid test token. Complete a sandbox hosted checkout to test payment success.</p>
+          )}
+          <div className="mt-4 flex flex-wrap gap-3">
+            <button type="button" onClick={handleSaveGateway} disabled={gatewayBusy || gatewayTestBusy} className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-4 py-2.5 text-xs font-black text-white disabled:opacity-60">
+              <Save className="h-3.5 w-3.5" />{gatewayBusy ? 'Saving...' : 'Save and activate'}
+            </button>
+            <button type="button" onClick={handleTestGateway} disabled={gatewayTestBusy || gatewayBusy || !providerStatus.configured} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-black text-slate-700 disabled:opacity-50">
+              <ShieldCheck className="h-3.5 w-3.5" />{gatewayTestBusy ? 'Testing...' : 'Test connection'}
+            </button>
+          </div>
+          <p className="mt-3 text-[11px] leading-5 text-slate-500">Changing the provider or currency affects new checkouts only. Existing pending transactions remain tied to their original provider.</p>
+          {gatewayFeedback && (
+            <p role="status" className={`mt-3 rounded-lg px-3 py-2 text-xs font-semibold ${gatewayFeedbackIsError ? 'bg-rose-50 text-rose-800' : 'bg-emerald-50 text-emerald-800'}`}>
+              {gatewayFeedback}
+            </p>
+          )}
         </section>
       </div>
     );
