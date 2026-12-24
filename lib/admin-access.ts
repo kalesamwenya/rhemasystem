@@ -146,7 +146,7 @@ export function getAdminModuleForPath(pathname: string): AdminModule | null {
   if (pathname.startsWith('/admin/assets')) return 'assets';
   if (pathname.startsWith('/admin/activity-requests')) return 'activity-requests';
   if (pathname.startsWith('/admin/expenditures')) return 'finance';
-  if (pathname.startsWith('/admin/payments') || pathname.startsWith('/admin/financials')) return 'finance';
+  if (pathname.startsWith('/admin/payments') || pathname.startsWith('/admin/financials') || pathname.startsWith('/admin/payroll')) return 'finance';
   if (pathname.startsWith('/admin/schedule')) return 'schedule';
   if (pathname.startsWith('/admin/library')) return 'library';
   if (pathname.startsWith('/admin/profile')) return 'profile';

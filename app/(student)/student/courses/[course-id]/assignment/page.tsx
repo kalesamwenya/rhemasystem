@@ -224,8 +224,8 @@ export default function AssignmentSubmissionPage() {
           return;
         }
         const transactionId = String(transaction.transaction_id ?? '');
-        if (!/^\d+$/.test(transactionId) || transaction.tx_ref !== response.data.reference) {
-          setError('Flutterwave returned invalid payment details. The payment has not been confirmed.');
+        if (!transactionId || transaction.tx_ref !== response.data.reference) {
+          setError('The payment provider returned invalid payment details. The payment has not been confirmed.');
           setPaying(false);
           return;
         }

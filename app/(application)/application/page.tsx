@@ -638,11 +638,11 @@ export default function ApplicationPage() {
       const initiation = await api.admissions.initiateFeePayment(applicationId, statusToken) as { data: FlutterwaveInlineCheckout };
       await openFlutterwaveInlineCheckout(initiation.data, async (transaction) => {
         const transactionId = String(transaction.transaction_id ?? "");
-        if (!/^\d+$/.test(transactionId) || transaction.tx_ref !== initiation.data.reference) {
+        if (!transactionId || transaction.tx_ref !== initiation.data.reference) {
           setStatus({
             type: "error",
             title: "Payment could not be confirmed",
-            message: "Flutterwave returned invalid payment details. Your application fee remains unpaid.",
+            message: "The payment provider returned invalid payment details. Your application fee remains unpaid.",
           });
           setIsSubmitting(false);
           return;

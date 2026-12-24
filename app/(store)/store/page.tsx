@@ -33,7 +33,7 @@ const paymentMethods = [
   { name: "Mobile money", mark: "MOMO", className: "bg-emerald-600 text-white" },
 ];
 const paymentOptions = [
-  { value: "Flutterwave", label: "Flutterwave · card or mobile money" },
+  { value: "Online payment", label: "Online payment · secure checkout" },
   { value: "Bank transfer", label: "Bank transfer · manual confirmation" },
   { value: "Cash on delivery", label: "Cash on delivery" },
 ];
@@ -63,7 +63,7 @@ function StorePageContent() {
     email: "",
     address: "",
     delivery: "School pickup",
-    payment: "Flutterwave",
+    payment: "Online payment",
   });
   const products: StoreProduct[] = inventory.map((product) => ({
     ...product,
@@ -194,7 +194,7 @@ function StorePageContent() {
         setCheckoutSubmitting(false);
       };
 
-      if (formData.payment !== "Flutterwave") {
+      if (formData.payment !== "Online payment") {
         completeOrder();
         return;
       }
@@ -217,7 +217,7 @@ function StorePageContent() {
           return;
         }
         const transactionId = String(transaction.transaction_id ?? "");
-        if (!/^\d+$/.test(transactionId) || transaction.tx_ref !== purchaseReference) {
+        if (!transactionId || transaction.tx_ref !== purchaseReference) {
           setCheckoutError(`Flutterwave returned invalid payment details. Keep reference ${purchaseReference} and contact the school office; the order has not been marked paid.`);
           setCheckoutSubmitting(false);
           return;
@@ -287,8 +287,8 @@ function StorePageContent() {
           await api.purchases.cancelPending(pendingOnlineReference);
         } catch (cancellationError) {
           setCheckoutError(cancellationError instanceof Error
-            ? `Unable to open Flutterwave checkout. The pending order could not be cancelled: ${cancellationError.message} Contact the school office with reference ${pendingOnlineReference}.`
-            : `Unable to open Flutterwave checkout. Contact the school office with reference ${pendingOnlineReference}.`);
+            ? `Unable to open online checkout. The pending order could not be cancelled: ${cancellationError.message} Contact the school office with reference ${pendingOnlineReference}.`
+            : `Unable to open online checkout. Contact the school office with reference ${pendingOnlineReference}.`);
           setCheckoutSubmitting(false);
           return;
         }
@@ -312,7 +312,7 @@ function StorePageContent() {
       email: "",
       address: "",
       delivery: "School pickup",
-      payment: "Flutterwave",
+      payment: "Online payment",
     });
   };
 
@@ -642,7 +642,7 @@ function StorePageContent() {
                 disabled={!itemsConfirmed || checkoutSubmitting}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-red-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-red-500 disabled:cursor-not-allowed disabled:bg-slate-300"
               >
-                {checkoutSubmitting ? "Opening secure checkout..." : formData.payment === "Flutterwave" ? "Pay securely with Flutterwave" : "Place order"}
+                {checkoutSubmitting ? "Opening secure checkout..." : formData.payment === "Online payment" ? "Pay securely online" : "Place order"}
                 <ChevronRight size={16} />
               </button>
             </form>

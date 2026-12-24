@@ -30,6 +30,7 @@ type BillingTransaction = {
 
 type StudentBilling = {
   student: { student_id: string; name: string; cohort: string };
+  payment_provider: string;
   currency: string;
   term: string;
   total_charges: number;
@@ -39,6 +40,7 @@ type StudentBilling = {
   total_account_due: number;
   liabilities: BillingTransaction[];
   account_credit: number;
+  online_payments_enabled: boolean;
   transactions: BillingTransaction[];
 };
 
@@ -197,7 +199,7 @@ export default function StudentBillingPage() {
     queueMicrotask(() => {
       if (!active) return;
       setVerifying(true);
-      setNotice('Confirming your Flutterwave payment securely...');
+      setNotice('Confirming your payment securely...');
     });
     api.students.verifyMyPayment(transactionId, reference)
       .then(async (response: { message?: string }) => {
@@ -244,8 +246,8 @@ export default function StudentBillingPage() {
         : await api.students.initiateMyPayment(paymentAmount)) as { data: FlutterwaveInlineCheckout };
       await openFlutterwaveInlineCheckout(response.data, async (transaction) => {
         const transactionId = String(transaction.transaction_id ?? '');
-        if (!/^\d+$/.test(transactionId) || transaction.tx_ref !== response.data.reference) {
-          setError('Flutterwave returned invalid payment details. The payment has not been confirmed.');
+        if (!transactionId || transaction.tx_ref !== response.data.reference) {
+          setError('The payment provider returned invalid payment details. The payment has not been confirmed.');
           setPaying(false);
           return;
         }
@@ -384,7 +386,7 @@ export default function StudentBillingPage() {
           <p className="mt-1 text-sm text-slate-500">Manage your fees, payments and account credit.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          <button type="button" onClick={openPaymentModal} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm shadow-blue-900/15 transition hover:bg-blue-800">
+          <button type="button" onClick={openPaymentModal} disabled={Boolean(account && !account.online_payments_enabled)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm shadow-blue-900/15 transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50">
             <CreditCard className="h-4 w-4" /> Make payment
           </button>
           <button type="button" onClick={() => { setLoading(true); void loadBilling().catch((reason: unknown) => setError(reason instanceof Error ? reason.message : 'Unable to refresh your account.')).finally(() => setLoading(false)); }} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50">
@@ -393,6 +395,11 @@ export default function StudentBillingPage() {
         </div>
       </header>
 
+      {account && !account.online_payments_enabled && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900" role="status">
+          Online payments are temporarily unavailable. Please contact the school office to arrange payment.
+        </p>
+      )}
       {error && <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
       {notice && <div role="status" className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />{notice}</div>}
 
@@ -437,12 +444,12 @@ export default function StudentBillingPage() {
               <div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">Student ID</dt><dd className="font-mono font-bold text-slate-800">{account.student.student_id}</dd></div>
               <div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">Cohort</dt><dd className="font-bold text-slate-800">{account.student.cohort}</dd></div>
               <div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">Current fee period</dt><dd className="font-bold text-slate-800">{account.term}</dd></div>
-              <div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">Payment provider</dt><dd className="font-bold text-slate-800">Flutterwave</dd></div>
+              <div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">Payment provider</dt><dd className="font-bold capitalize text-slate-800">{account.payment_provider}</dd></div>
             </dl>
         </article>
 
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-slate-100 p-5"><h2 className="text-base font-black text-slate-950">Other liabilities</h2><p className="mt-1 text-xs text-slate-500">Choose an invoice from the Make payment window. Payment is marked settled only after Flutterwave verifies it.</p></div>
+          <div className="border-b border-slate-100 p-5"><h2 className="text-base font-black text-slate-950">Other liabilities</h2><p className="mt-1 text-xs text-slate-500">Choose an invoice from the Make payment window. Payment is marked settled only after the active provider verifies it.</p></div>
           {account.liabilities.length ? <div className="divide-y divide-slate-100">{account.liabilities.map((liability) => {
             const outstanding = liability.outstanding_amount || 0;
             const pending = liability.pending_amount || 0;
@@ -563,13 +570,13 @@ export default function StudentBillingPage() {
                     </div>
                     {!selectedLiability && <p className="mt-1.5 text-[11px] leading-5 text-slate-500">Pay partially or more than your tuition balance. Any excess becomes account credit.</p>}
                   </label>
-                  <p className="rounded-xl bg-blue-50 px-3 py-2.5 text-xs leading-5 text-blue-900">Flutterwave securely handles your selected payment method and any OTP or verification codes. Never share a code with anyone.</p>
+                  <p className="rounded-xl bg-blue-50 px-3 py-2.5 text-xs leading-5 text-blue-900">Your selected payment provider securely handles payment details and any one-time verification codes. Never share a code with anyone.</p>
                   {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-800">{error}</p>}
                   <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
                     <button type="button" disabled={paying || verifying} onClick={() => setPaymentModalOpen(false)} className="rounded-xl px-4 py-2.5 text-xs font-bold text-slate-600 transition hover:bg-slate-100 disabled:opacity-50">Cancel</button>
                     <button type="submit" disabled={paying || verifying || (Boolean(selectedLiability) && (selectedLiability?.pending_amount || 0) > 0)} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60">
                       {paying || verifying ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
-                      {paying ? 'Opening Flutterwave…' : verifying ? 'Verifying payment…' : 'Continue to Flutterwave'}
+                      {paying ? 'Opening secure checkout…' : verifying ? 'Verifying payment…' : 'Continue to secure checkout'}
                     </button>
                   </div>
               </form>

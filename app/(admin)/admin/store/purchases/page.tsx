@@ -147,7 +147,7 @@ export default function StorePurchasesPage() {
           <p className="mt-1 text-sm text-slate-500">Review, print, and download customer purchase records.</p>
         </div>
         {selected && <div className="flex flex-wrap gap-2">
-          {selected.payment_method !== 'Flutterwave' && selected.payment_status === 'pending' && <>
+          {!['Flutterwave', 'DPO', 'Pesapal'].includes(selected.payment_method) && selected.payment_status === 'pending' && <>
             <button type="button" disabled={updatingPayment} onClick={() => void updateOfflinePayment('paid')} className="rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-black text-white disabled:opacity-50">{updatingPayment ? 'Saving...' : 'Mark payment received'}</button>
             <button type="button" disabled={updatingPayment} onClick={() => void updateOfflinePayment('failed')} className="rounded-xl border border-red-200 bg-white px-4 py-2.5 text-xs font-black text-red-700 disabled:opacity-50">Cancel unpaid order</button>
           </>}

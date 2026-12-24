@@ -171,7 +171,7 @@ export default function StudentDashboardPage() {
           <p className="mt-1">Eligible courses: {dataStatus.available_courses} · Active enrollments: {dataStatus.active_enrollments} · Scheduled sessions: {dataStatus.scheduled_sessions}</p>
           {dataStatus.available_courses === 0 && <p className="mt-2 text-amber-800">No courses are configured for this cohort. The administrator should run php-api/courses/seedBibleSchoolCourses.sql against the same database used by the student API.</p>}
           {dataStatus.available_courses > 0 && dataStatus.active_enrollments === 0 && <p className="mt-2 text-amber-800">You have eligible courses but no active enrollments. Open Course Catalog and enroll in the courses for your cohort.</p>}
-          {!dataStatus.learning_tables_installed && <p className="mt-2 text-amber-800">The learning database tables are incomplete. Missing: {dataStatus.missing_learning_tables.join(', ')}. Ask the administrator to import php-api/moodle_learning_extension.sql in the same database.</p>}
+          {!dataStatus.learning_tables_installed && <p className="mt-2 text-amber-800">The learning database tables are incomplete. Missing: {dataStatus.missing_learning_tables.join(', ')}. Ask the administrator to import the combined Rhema/Moodle feature-table dump php-api/u337063989_3mLvY.sql into the same database.</p>}
           {dataStatus.learning_tables_installed && !dataStatus.student_moodle_mapped && <p className="mt-2 text-amber-800">We could not safely match your school email to exactly one gradebook account. Ask the school office to confirm that the same email is on both accounts and is not shared with another student.</p>}
         </section>
       )}

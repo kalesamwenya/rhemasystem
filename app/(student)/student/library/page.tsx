@@ -44,6 +44,7 @@ type ApiResponse<T> = { success: boolean; message?: string; data: T };
 type AudioPaymentReceipt = {
   order_reference: string;
   payment_status: string;
+  gateway: string;
   amount: number;
   currency: string;
   student_name: string;
@@ -148,7 +149,7 @@ export default function StudentLibraryPage() {
         amount: Number(payment.amount),
         currency: payment.currency,
         reference: payment.order_reference,
-        gateway: 'Flutterwave',
+        gateway: payment.gateway,
         gateway_transaction_id: transactionId,
         created_at: new Date().toISOString(),
         items: payment.items.map((item) => ({ description: item.title, quantity: 1 })),
@@ -252,8 +253,8 @@ export default function StudentLibraryPage() {
       }) as { data: FlutterwaveInlineCheckout };
       await openFlutterwaveInlineCheckout(response.data, async (transaction) => {
         const transactionId = String(transaction.transaction_id ?? '');
-        if (!/^\d+$/.test(transactionId) || transaction.tx_ref !== response.data.reference) {
-          setAudioError('Flutterwave returned invalid payment details. The payment has not been confirmed.');
+        if (!transactionId || transaction.tx_ref !== response.data.reference) {
+          setAudioError('The payment provider returned invalid payment details. The payment has not been confirmed.');
           setPurchasingAudioId(null);
           return;
         }

@@ -143,6 +143,7 @@ const navigationGroups: NavGroup[] = [
     items: [
       { title: 'Finance & Payments', href: '/admin/payments', module: 'finance', icon: CreditCard, badge: 'Review' },
       { title: 'Financial Reports', href: '/admin/financials', module: 'finance', icon: CreditCard },
+      { title: 'Payroll', href: '/admin/payroll', module: 'finance', icon: Banknote },
       { title: 'Budgets', href: '/admin/budgets', module: 'budgets', icon: FileSpreadsheet },
       { title: 'Expenditures', href: '/admin/expenditures', module: 'finance', icon: Banknote },
       { title: 'School assets', href: '/admin/assets', module: 'assets', icon: Boxes },

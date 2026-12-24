@@ -229,7 +229,7 @@ export default function AdminPaymentsPage() {
           setPaymentAlert({
             tone: 'info',
             title: 'Payment not completed',
-            message: 'Flutterwave did not confirm a successful payment. No amount has been credited to the student account.',
+            message: 'The payment provider did not confirm a successful payment. No amount has been credited to the student account.',
             reference,
           });
         }
@@ -247,7 +247,7 @@ export default function AdminPaymentsPage() {
         const verified = await api.students.verifyAdminPayment(transactionId, reference) as { data: PaymentLedgerRecord };
         if (!active) return;
         verifiedPayment = verified.data;
-        if (!verifiedPayment.receipt_token) throw new Error('Flutterwave verified the payment but did not return a receipt verification token.');
+        if (!verifiedPayment.receipt_token) throw new Error('The provider verified the payment but did not return a receipt verification token.');
         const paymentReceipt: PaymentReceiptData = {
           student_name: verifiedPayment.student_name,
           student_id: verifiedPayment.student_id,
@@ -272,17 +272,17 @@ export default function AdminPaymentsPage() {
         if (active) {
           const latest = await api.students.adminPaymentLedger() as PaymentLedgerResponse;
           setRecords(latest.data);
-          setNotice(updated.message || 'Flutterwave payment verified. The paid amount and receipt are now attached to the student account.');
+          setNotice(updated.message || 'Payment verified. The paid amount and receipt are now attached to the student account.');
           setPaymentAlert({
             tone: 'success',
             title: 'Payment confirmed',
-            message: `${formatMoney(verifiedPayment.amount, verifiedPayment.currency)} was verified with Flutterwave and recorded for ${verifiedPayment.student_name}. The receipt is attached to the student account.`,
+            message: `${formatMoney(verifiedPayment.amount, verifiedPayment.currency)} was verified with ${verifiedPayment.gateway} and recorded for ${verifiedPayment.student_name}. The receipt is attached to the student account.`,
             reference: verifiedPayment.reference,
           });
         }
       } catch (reason) {
         if (active) {
-          const message = reason instanceof Error ? reason.message : 'Could not verify the Flutterwave payment.';
+          const message = reason instanceof Error ? reason.message : 'Could not verify the payment.';
           setError(message);
           setPaymentAlert({
             tone: verifiedPayment ? 'info' : 'error',
@@ -849,8 +849,8 @@ export default function AdminPaymentsPage() {
         }) as { data: FlutterwaveInlineCheckout };
         await openFlutterwaveInlineCheckout(response.data, async (transaction) => {
           const transactionId = String(transaction.transaction_id ?? '');
-          if (!/^\d+$/.test(transactionId) || transaction.tx_ref !== response.data.reference) {
-            const message = 'Flutterwave returned invalid payment details. The payment has not been confirmed.';
+          if (!transactionId || transaction.tx_ref !== response.data.reference) {
+            const message = 'The payment provider returned invalid payment details. The payment has not been confirmed.';
             setError(message);
             setPaymentAlert({
               tone: 'error',
@@ -868,7 +868,7 @@ export default function AdminPaymentsPage() {
             const verified = await api.students.verifyAdminPayment(transactionId, response.data.reference) as { data: PaymentLedgerRecord };
             verifiedPayment = verified.data;
             if (!verifiedPayment.receipt_token) {
-              throw new Error('Flutterwave verified the payment but did not return a receipt verification token.');
+              throw new Error('The provider verified the payment but did not return a receipt verification token.');
             }
             const paymentReceipt: PaymentReceiptData = {
               student_name: verifiedPayment.student_name,
@@ -899,15 +899,15 @@ export default function AdminPaymentsPage() {
             setPaymentAmount('');
             setPaymentDescription('');
             if (selectedAccount) void openStatement(selectedAccount);
-            setNotice(receiptResult.message || 'Flutterwave payment verified and receipt attached to the student account.');
+            setNotice(receiptResult.message || 'Payment verified and receipt attached to the student account.');
             setPaymentAlert({
               tone: 'success',
               title: 'Payment confirmed',
-              message: `${formatMoney(verifiedPayment.amount, verifiedPayment.currency)} was verified with Flutterwave and recorded for ${verifiedPayment.student_name}. The receipt is attached to the student account.`,
+              message: `${formatMoney(verifiedPayment.amount, verifiedPayment.currency)} was verified with ${verifiedPayment.gateway} and recorded for ${verifiedPayment.student_name}. The receipt is attached to the student account.`,
               reference: verifiedPayment.reference,
             });
           } catch (reason) {
-            const message = reason instanceof Error ? reason.message : 'Could not verify the Flutterwave payment.';
+            const message = reason instanceof Error ? reason.message : 'Could not verify the payment.';
             setError(message);
             setPaymentAlert({
               tone: verifiedPayment ? 'info' : 'error',
@@ -1099,7 +1099,7 @@ export default function AdminPaymentsPage() {
               <p className={`mt-7 text-[10px] font-black uppercase tracking-[0.2em] ${
                 paymentAlert.tone === 'success' ? 'text-emerald-700' : paymentAlert.tone === 'error' ? 'text-rose-700' : 'text-amber-700'
               }`}>
-                {paymentAlert.tone === 'success' ? 'Verified by Flutterwave' : 'Rhema student finance'}
+                {paymentAlert.tone === 'success' ? 'Verified by payment provider' : 'Rhema student finance'}
               </p>
               <h2 id="payment-alert-title" className="mt-2 text-2xl font-black tracking-tight text-slate-950">
                 {paymentAlert.title}
@@ -1163,7 +1163,7 @@ export default function AdminPaymentsPage() {
 
       {error && <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
       {notice && <div role="status" className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />{notice}</div>}
-      {verifyingFlutterwave && <div role="status" className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-900"><Loader2 className="h-4 w-4 animate-spin" />Verifying Flutterwave payment and preparing the receipt…</div>}
+      {verifyingFlutterwave && <div role="status" className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-900"><Loader2 className="h-4 w-4 animate-spin" />Verifying payment and preparing the receipt…</div>}
       <p className="rounded-xl border border-amber-100 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
         Activity charges: ZMW 150 per missed assignment, quiz or exam after its deadline with no submission or attempt; ZMW 50 per absent class session with a published required audio. Historical eligible misses are included.
       </p>
@@ -1535,7 +1535,7 @@ export default function AdminPaymentsPage() {
                 <legend className="text-[10px] font-black uppercase tracking-wide text-slate-500">Payment method</legend>
                 <div className="grid grid-cols-2 gap-2">
                   <button type="button" onClick={() => setPaymentMethod('flutterwave')} className={`rounded-xl border p-3 text-left ${paymentMethod === 'flutterwave' ? 'border-blue-800 bg-blue-50 ring-1 ring-blue-800' : 'border-slate-200 bg-white'}`}>
-                    <span className="block text-xs font-black text-slate-900">Flutterwave checkout</span><span className="mt-1 block text-[10px] text-slate-500">Secure card / mobile money payment</span>
+                    <span className="block text-xs font-black text-slate-900">Online gateway checkout</span><span className="mt-1 block text-[10px] text-slate-500">Continue with the active school payment provider</span>
                   </button>
                   <button type="button" onClick={() => setPaymentMethod('Cash')} className={`rounded-xl border p-3 text-left ${paymentMethod !== 'flutterwave' ? 'border-blue-800 bg-blue-50 ring-1 ring-blue-800' : 'border-slate-200 bg-white'}`}>
                     <span className="block text-xs font-black text-slate-900">Record received funds</span><span className="mt-1 block text-[10px] text-slate-500">Cash, bank or mobile money received</span>
@@ -1557,7 +1557,7 @@ export default function AdminPaymentsPage() {
                 </>
               )}
               <button type="submit" disabled={submittingPayment || !paymentStudent || loading} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-900 px-4 py-3 text-xs font-black uppercase tracking-wide text-white shadow-sm hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50">
-                {submittingPayment ? <><Loader2 className="h-4 w-4 animate-spin" />{paymentMethod === 'flutterwave' ? 'Starting checkout…' : 'Generating receipt…'}</> : paymentMethod === 'flutterwave' ? 'Continue to Flutterwave' : 'Record payment and issue receipt'}
+                {submittingPayment ? <><Loader2 className="h-4 w-4 animate-spin" />{paymentMethod === 'flutterwave' ? 'Starting checkout…' : 'Generating receipt…'}</> : paymentMethod === 'flutterwave' ? 'Continue to secure checkout' : 'Record payment and issue receipt'}
               </button>
             </form>
           </section>
