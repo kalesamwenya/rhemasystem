@@ -3,6 +3,7 @@ import { encryptFlutterwaveCard } from '@/lib/flutterwave-v4-encryption';
 
 export type PaymentCheckout = {
   provider: 'flutterwave' | 'dpo' | 'pesapal';
+  environment?: 'sandbox' | 'production';
   reference: string;
   amount: number;
   currency: string;
@@ -89,7 +90,7 @@ function requestPaymentDetails(
   successCallback: (response: PaymentCallback) => void,
 ): Promise<{
   details: CheckoutDetails;
-  popup: Window;
+  popup: Window | null;
 } | null> {
   return new Promise((resolve) => {
     const dialog = document.createElement('dialog');
@@ -126,10 +127,41 @@ function requestPaymentDetails(
     error.className = 'hidden rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800';
     error.setAttribute('role', 'alert');
 
-    let selectedMethod: CheckoutDetails['method'] | null = checkout.provider === 'flutterwave' ? null : 'hosted';
-    let currentStep: 'method' | 'details' = checkout.provider === 'flutterwave' ? 'method' : 'details';
+    const sandboxSimulation = checkout.provider === 'flutterwave' && checkout.environment === 'sandbox';
+    let selectedMethod: CheckoutDetails['method'] | null = checkout.provider === 'flutterwave' && !sandboxSimulation ? null : 'hosted';
+    let currentStep: 'method' | 'details' = checkout.provider === 'flutterwave' && !sandboxSimulation ? 'method' : 'details';
     let mobileNetworksRequested = false;
     let methodFieldset: HTMLFieldSetElement | null = null;
+    let sandboxOutcome: 'success' | 'failure' | null = null;
+    const sandboxPanel = document.createElement('fieldset');
+    sandboxPanel.className = 'space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-4';
+    sandboxPanel.hidden = true;
+    const sandboxLegend = document.createElement('legend');
+    sandboxLegend.className = 'text-sm font-bold text-amber-950';
+    sandboxLegend.textContent = 'Sandbox test outcome';
+    const sandboxDescription = document.createElement('p');
+    sandboxDescription.className = 'text-xs leading-5 text-amber-900';
+    sandboxDescription.textContent = 'Local simulation only. No request is sent to Flutterwave and no money is taken.';
+    sandboxPanel.append(sandboxLegend, sandboxDescription);
+    const sandboxOutcomes = [
+      { value: 'success', label: 'Simulate successful payment' },
+      { value: 'failure', label: 'Simulate failed payment' },
+    ] as const;
+    sandboxOutcomes.forEach((option) => {
+      const label = document.createElement('label');
+      label.className = 'flex cursor-pointer items-center gap-3 rounded-lg border border-amber-200 bg-white p-3 text-sm font-semibold text-slate-800 has-[:checked]:border-amber-600 has-[:checked]:bg-amber-100';
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = 'rhema-sandbox-outcome';
+      input.value = option.value;
+      input.className = 'h-4 w-4 accent-amber-700';
+      input.addEventListener('change', () => {
+        sandboxOutcome = option.value;
+        clearError();
+      });
+      label.append(input, document.createTextNode(option.label));
+      sandboxPanel.append(label);
+    });
     const cardPanel = document.createElement('div');
     cardPanel.className = 'space-y-3';
     cardPanel.hidden = true;
@@ -189,9 +221,11 @@ function requestPaymentDetails(
 
     const helper = document.createElement('p');
     helper.className = 'text-xs leading-5 text-slate-600';
-    helper.textContent = checkout.provider === 'flutterwave'
-      ? 'Card details are encrypted in this browser for Flutterwave v4. Never enter a card PIN or one-time code here. Mobile Money approval happens on your phone.'
-      : `${checkout.provider === 'dpo' ? 'DPO Pay by Network' : 'Pesapal'} collects payment details on its hosted checkout page. Rhema does not receive your card details.`;
+    helper.textContent = sandboxSimulation
+      ? 'Sandbox simulator: choose an outcome to test the billing flow. This does not contact Flutterwave or move money.'
+      : checkout.provider === 'flutterwave'
+        ? 'Card details are encrypted in this browser for Flutterwave v4. Never enter a card PIN or one-time code here. Mobile Money approval happens on your phone.'
+        : `${checkout.provider === 'dpo' ? 'DPO Pay by Network' : 'Pesapal'} collects payment details on its hosted checkout page. Rhema does not receive your card details.`;
 
     const actions = document.createElement('div');
     actions.className = 'flex flex-col-reverse gap-2 sm:flex-row sm:justify-end';
@@ -253,25 +287,28 @@ function requestPaymentDetails(
         });
     };
     const updateMethodFields = () => {
-      const choosingMethod = checkout.provider === 'flutterwave' && currentStep === 'method';
-      const isCard = !choosingMethod && selectedMethod === 'card';
-      const isMobile = !choosingMethod && selectedMethod === 'mobile_money';
+      const choosingMethod = checkout.provider === 'flutterwave' && !sandboxSimulation && currentStep === 'method';
+      const isCard = !choosingMethod && !sandboxSimulation && selectedMethod === 'card';
+      const isMobile = !choosingMethod && !sandboxSimulation && selectedMethod === 'mobile_money';
       if (methodFieldset) methodFieldset.hidden = !choosingMethod;
+      sandboxPanel.hidden = !sandboxSimulation || choosingMethod;
       cardPanel.hidden = !isCard;
       mobilePanel.hidden = !isMobile;
       addressPanel.hidden = !(isCard || isMobile);
       helper.hidden = choosingMethod;
-      backButton.classList.toggle('hidden', choosingMethod || checkout.provider !== 'flutterwave');
+      backButton.classList.toggle('hidden', sandboxSimulation || choosingMethod || checkout.provider !== 'flutterwave');
       backButton.disabled = false;
       heading.textContent = choosingMethod
         ? 'Choose how to pay'
-        : selectedMethod === 'card'
-          ? 'Enter your card details'
-          : selectedMethod === 'mobile_money'
-            ? 'Enter your Mobile Money details'
-            : 'Continue to secure checkout';
-      description.textContent = `${checkout.description} · ${choosingMethod ? 'Step 1 of 2: choose a payment method' : checkout.provider === 'flutterwave' ? 'Step 2 of 2: enter payment details' : 'Your payment details are collected by the provider'}`;
-      continueButton.textContent = choosingMethod ? 'Continue' : checkout.provider === 'flutterwave' ? 'Pay securely' : 'Open hosted checkout';
+        : sandboxSimulation
+          ? 'Run a sandbox test'
+          : selectedMethod === 'card'
+            ? 'Enter your card details'
+            : selectedMethod === 'mobile_money'
+              ? 'Enter your Mobile Money details'
+              : 'Continue to secure checkout';
+      description.textContent = `${checkout.description} · ${choosingMethod ? 'Step 1 of 2: choose a payment method' : sandboxSimulation ? 'Step 1 of 1: select a test outcome' : checkout.provider === 'flutterwave' ? 'Step 2 of 2: enter payment details' : 'Your payment details are collected by the provider'}`;
+      continueButton.textContent = choosingMethod ? 'Continue' : sandboxSimulation ? 'Run sandbox test' : checkout.provider === 'flutterwave' ? 'Pay securely' : 'Open hosted checkout';
       continueButton.disabled = choosingMethod && !selectedMethod;
       [cardNumber, expiryMonth, expiryYear, cvv].forEach((field) => { field.required = isCard; });
       phoneInput.required = isCard || isMobile;
@@ -281,7 +318,7 @@ function requestPaymentDetails(
       clearError();
     };
 
-    if (checkout.provider === 'flutterwave') {
+    if (checkout.provider === 'flutterwave' && !sandboxSimulation) {
       methodFieldset = document.createElement('fieldset');
       methodFieldset.className = 'space-y-2';
       const legend = document.createElement('legend');
@@ -326,6 +363,7 @@ function requestPaymentDetails(
     form.append(
       amountPanel,
       ...(methodFieldset ? [methodFieldset] : []),
+      sandboxPanel,
       mobilePanel,
       cardPanel,
       addressPanel,
@@ -342,7 +380,7 @@ function requestPaymentDetails(
     let settled = false;
     let popup: Window | null = null;
     let popupMonitor: number | undefined;
-    const finish = (result: { details: CheckoutDetails; popup: Window } | null) => {
+    const finish = (result: { details: CheckoutDetails; popup: Window | null } | null) => {
       if (settled) return;
       settled = true;
       if (!result && popup && !popup.closed) popup.close();
@@ -381,7 +419,13 @@ function requestPaymentDetails(
     const showError = (reason: unknown) => {
       setError(reason instanceof Error ? reason.message : 'Unable to start this payment. Please try again.');
       continueButton.disabled = false;
-      continueButton.textContent = currentStep === 'method' ? 'Continue' : checkout.provider === 'flutterwave' ? 'Pay securely' : 'Open hosted checkout';
+      continueButton.textContent = currentStep === 'method'
+        ? 'Continue'
+        : sandboxSimulation
+          ? 'Run sandbox test'
+          : checkout.provider === 'flutterwave'
+            ? 'Pay securely'
+            : 'Open hosted checkout';
       backButton.disabled = false;
       if (popup && !popup.closed) popup.close();
       popup = null;
@@ -412,27 +456,33 @@ function requestPaymentDetails(
         setError('Choose a payment method to continue.');
         return;
       }
-      if (checkout.provider === 'flutterwave' && method === 'mobile_money' && !networkSelect.value) {
+      if (sandboxSimulation && !sandboxOutcome) {
+        setError('Choose a sandbox outcome to continue.');
+        return;
+      }
+      if (!sandboxSimulation && checkout.provider === 'flutterwave' && method === 'mobile_money' && !networkSelect.value) {
         setError('Choose a Mobile Money network to continue.');
         return;
       }
-      if (checkout.provider === 'flutterwave' && !phoneInput.value.trim()) {
+      if (!sandboxSimulation && checkout.provider === 'flutterwave' && !phoneInput.value.trim()) {
         setError('Enter a mobile phone number to continue.');
         phoneInput.focus();
         return;
       }
-      popup = window.open('about:blank', 'rhema-payment-checkout', 'popup,width=480,height=760');
-      if (!popup) {
-        setError('Allow pop-ups for this site to continue to the payment provider.');
-        return;
+      if (!sandboxSimulation) {
+        popup = window.open('about:blank', 'rhema-payment-checkout', 'popup,width=480,height=760');
+        if (!popup) {
+          setError('Allow pop-ups for this site to continue to the payment provider.');
+          return;
+        }
       }
       continueButton.disabled = true;
-      continueButton.textContent = 'Starting secure checkout...';
+      continueButton.textContent = sandboxSimulation ? 'Running sandbox test...' : 'Starting secure checkout...';
       backButton.disabled = true;
       try {
         const details: CheckoutDetails = {
           method,
-          ...(checkout.provider === 'flutterwave' ? {
+          ...(!sandboxSimulation && checkout.provider === 'flutterwave' ? {
             phone: phoneInput.value.replace(/[()\s.-]/g, ''),
             billingAddress: {
               line1: addressLine.value.trim(),
@@ -454,32 +504,40 @@ function requestPaymentDetails(
           } : {}),
         };
         let paymentMethod: Record<string, unknown> | undefined;
-        if (checkout.provider === 'flutterwave' && details.method === 'card' && details.card) {
+        if (!sandboxSimulation && checkout.provider === 'flutterwave' && details.method === 'card' && details.card) {
           const config = await api.paymentGateways.flutterwaveCheckoutConfig() as {
             data?: { encryption_key?: string };
           };
           if (!config.data?.encryption_key) throw new Error('Flutterwave card encryption is not configured.');
           const encryptedCard = await encryptFlutterwaveCard(details.card, config.data.encryption_key);
           paymentMethod = { type: 'card', card: encryptedCard };
-        } else if (checkout.provider === 'flutterwave' && details.method === 'mobile_money') {
+        } else if (!sandboxSimulation && checkout.provider === 'flutterwave' && details.method === 'mobile_money') {
           paymentMethod = { type: 'mobile_money', network: details.network };
         }
 
-        window.addEventListener('message', handleMessage);
-        const response = await api.paymentGateways.startCheckout({
-          reference: checkout.reference,
-          status_token: checkout.status_token,
-          customer: {
-            ...checkout.customer,
-            ...(details.phone ? { phone_number: details.phone } : {}),
-          },
-          payment_method: paymentMethod,
-          billing_address: details.billingAddress,
-        }) as {
+        if (!sandboxSimulation) window.addEventListener('message', handleMessage);
+        const request = sandboxSimulation
+          ? {
+            reference: checkout.reference,
+            status_token: checkout.status_token,
+            sandbox_outcome: sandboxOutcome,
+          }
+          : {
+            reference: checkout.reference,
+            status_token: checkout.status_token,
+            customer: {
+              ...checkout.customer,
+              ...(details.phone ? { phone_number: details.phone } : {}),
+            },
+            payment_method: paymentMethod,
+            billing_address: details.billingAddress,
+          };
+        const response = await api.paymentGateways.startCheckout(request) as {
           data?: { provider?: string; provider_transaction_id?: string; redirect_url?: string };
         };
         const redirectUrl = response.data?.redirect_url ?? '';
         if (redirectUrl) {
+          if (!popup) throw new Error('The provider checkout window could not be opened.');
           popup.location.replace(redirectUrl);
           dialog.close();
           dialog.remove();
@@ -515,7 +573,9 @@ function requestPaymentDetails(
           if (['failed', 'declined', 'cancelled', 'canceled', 'reversed'].includes(
             (verification.data?.provider_status ?? '').toLowerCase(),
           )) {
-            throw new Error('The provider declined or cancelled this payment.');
+            throw new Error(sandboxSimulation
+              ? 'Sandbox payment simulated as failed. No amount was credited. Close checkout and start a new payment to test again.'
+              : 'The provider declined or cancelled this payment.');
           }
           await new Promise((resolve) => window.setTimeout(resolve, 5000));
         }

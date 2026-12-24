@@ -273,6 +273,9 @@ export default function StudentBillingPage() {
       }, () => {
         setPaying(false);
         setNotice('Checkout closed. No payment was confirmed.');
+        void loadBilling().catch((reason: unknown) => {
+          setError(reason instanceof Error ? reason.message : 'Unable to refresh your billing account.');
+        });
       });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to start your payment. Please try again.');
