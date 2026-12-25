@@ -4,6 +4,7 @@ import { encryptFlutterwaveCard } from '@/lib/flutterwave-v4-encryption';
 export type PaymentCheckout = {
   provider: 'flutterwave' | 'dpo' | 'pesapal';
   environment?: 'sandbox' | 'production';
+  sandbox_mode?: 'provider' | 'simulate' | null;
   reference: string;
   amount: number;
   currency: string;
@@ -112,7 +113,7 @@ function requestPaymentDetails(
     const heading = document.createElement('h2');
     heading.className = 'mt-2 text-xl font-black';
     heading.id = 'rhema-payment-dialog-title';
-    heading.textContent = checkout.provider === 'flutterwave' ? 'Choose how to pay' : 'Continue to secure checkout';
+    heading.textContent = checkout.provider === 'flutterwave' ? 'Payment details' : 'Continue to secure checkout';
     const description = document.createElement('p');
     description.className = 'mt-1 text-sm leading-5 text-slate-300';
     description.textContent = checkout.description;
@@ -130,13 +131,31 @@ function requestPaymentDetails(
     amountValue.textContent = formatCheckoutAmount(checkout);
     amountPanel.append(amountLabel, amountValue);
 
+    const paymentSteps = document.createElement('ol');
+    paymentSteps.className = 'grid grid-cols-2 gap-2 text-xs';
+    const reviewStep = document.createElement('li');
+    reviewStep.className = 'flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 font-bold text-emerald-800';
+    const reviewNumber = document.createElement('span');
+    reviewNumber.className = 'flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-[10px] text-white';
+    reviewNumber.textContent = '1';
+    reviewStep.append(reviewNumber, document.createTextNode('Review payment'));
+    const detailsStep = document.createElement('li');
+    detailsStep.setAttribute('aria-current', 'step');
+    detailsStep.className = 'flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 font-bold text-blue-900';
+    const detailsNumber = document.createElement('span');
+    detailsNumber.className = 'flex h-5 w-5 items-center justify-center rounded-full bg-blue-700 text-[10px] text-white';
+    detailsNumber.textContent = '2';
+    detailsStep.append(detailsNumber, document.createTextNode('Payment details'));
+    paymentSteps.append(reviewStep, detailsStep);
+
     const error = document.createElement('p');
     error.className = 'hidden rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800';
     error.setAttribute('role', 'alert');
 
-    const sandboxSimulation = checkout.provider === 'flutterwave' && checkout.environment === 'sandbox';
+    const sandboxSimulation = checkout.provider === 'flutterwave'
+      && checkout.environment === 'sandbox'
+      && checkout.sandbox_mode !== 'provider';
     let selectedMethod: CheckoutDetails['method'] | null = checkout.provider === 'flutterwave' && !sandboxSimulation ? null : 'hosted';
-    let currentStep: 'method' | 'details' = checkout.provider === 'flutterwave' && !sandboxSimulation ? 'method' : 'details';
     let mobileNetworksRequested = false;
     let methodFieldset: HTMLFieldSetElement | null = null;
     let sandboxOutcome: 'success' | 'failure' | null = null;
@@ -190,7 +209,10 @@ function requestPaymentDetails(
 
     const mobilePanel = document.createElement('div');
     mobilePanel.className = 'space-y-3';
-    const phoneInput = addInput(mobilePanel, 'Mobile Money phone number', {
+    const mobileFieldsRow = document.createElement('div');
+    mobileFieldsRow.className = 'grid grid-cols-2 gap-3';
+    const phonePanel = document.createElement('div');
+    const phoneInput = addInput(phonePanel, 'Mobile Money phone number', {
       name: 'phone', type: 'tel', inputMode: 'tel', maxLength: 20,
       pattern: '[+0-9() .-]{7,20}', placeholder: '+260…', value: checkout.customer.phone_number ?? '',
     });
@@ -208,7 +230,8 @@ function requestPaymentDetails(
     networkPlaceholder.selected = true;
     networkSelect.append(networkPlaceholder);
     networkLabel.append(networkSelect);
-    mobilePanel.append(networkLabel);
+    mobileFieldsRow.append(networkLabel, phonePanel);
+    mobilePanel.append(mobileFieldsRow);
 
     const addressPanel = document.createElement('div');
     addressPanel.className = 'space-y-3 border-t border-slate-100 pt-4';
@@ -216,7 +239,6 @@ function requestPaymentDetails(
     const addressHeading = document.createElement('p');
     addressHeading.className = 'text-xs font-black uppercase tracking-wider text-slate-500';
     addressHeading.textContent = 'Billing address';
-    addressPanel.append(phoneInput);
     const addressLine = addInput(addressPanel, 'Street address', {
       name: 'line1', maxLength: 120, value: checkout.billing_address?.line1 ?? '',
     });
@@ -232,7 +254,13 @@ function requestPaymentDetails(
       name: 'postal_code', maxLength: 20, value: checkout.billing_address?.postal_code ?? '',
     });
     addressPanel.prepend(addressHeading);
-    addressPanel.append(addressRow);
+    addressPanel.append(phonePanel, addressLine, addressRow, postalInput);
+    const hasCompleteBillingAddress = [
+      checkout.billing_address?.line1,
+      checkout.billing_address?.city,
+      checkout.billing_address?.state,
+      checkout.billing_address?.postal_code,
+    ].every((value) => Boolean(value?.trim()));
 
     const helper = document.createElement('p');
     helper.className = 'text-xs leading-5 text-slate-600';
@@ -252,10 +280,6 @@ function requestPaymentDetails(
     continueButton.type = 'submit';
     continueButton.className = 'rounded-xl bg-red-700 px-4 py-3 text-sm font-black text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50';
     continueButton.textContent = checkout.provider === 'flutterwave' ? 'Continue' : 'Open hosted checkout';
-    const backButton = document.createElement('button');
-    backButton.type = 'button';
-    backButton.className = 'hidden rounded-xl border border-slate-300 px-4 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50';
-    backButton.textContent = 'Back';
     const setError = (message: string) => {
       error.textContent = message;
       error.classList.remove('hidden');
@@ -283,7 +307,7 @@ function requestPaymentDetails(
             networkSelect.append(option);
           });
           networkSelect.disabled = networks.length === 0;
-          if (currentStep === 'details' && selectedMethod === 'mobile_money' && networks.length === 0) {
+          if (selectedMethod === 'mobile_money' && networks.length === 0) {
             setError('No Mobile Money networks are enabled for this gateway.');
           }
         })
@@ -296,39 +320,42 @@ function requestPaymentDetails(
           option.selected = true;
           networkSelect.append(option);
           networkSelect.disabled = true;
-          if (currentStep === 'details' && selectedMethod === 'mobile_money') {
+          if (selectedMethod === 'mobile_money') {
             setError(reason instanceof Error ? reason.message : 'Unable to load Mobile Money networks.');
           }
         });
     };
     const updateMethodFields = () => {
-      const choosingMethod = checkout.provider === 'flutterwave' && !sandboxSimulation && currentStep === 'method';
-      const isCard = !choosingMethod && !sandboxSimulation && selectedMethod === 'card';
-      const isMobile = !choosingMethod && !sandboxSimulation && selectedMethod === 'mobile_money';
-      if (methodFieldset) methodFieldset.hidden = !choosingMethod;
-      sandboxPanel.hidden = !sandboxSimulation || choosingMethod;
+      const isCard = !sandboxSimulation && selectedMethod === 'card';
+      const isMobile = !sandboxSimulation && selectedMethod === 'mobile_money';
+      if (methodFieldset) methodFieldset.hidden = false;
+      sandboxPanel.hidden = !sandboxSimulation;
       cardPanel.hidden = !isCard;
       mobilePanel.hidden = !isMobile;
-      addressPanel.hidden = !(isCard || isMobile);
-      helper.hidden = choosingMethod;
-      backButton.classList.toggle('hidden', sandboxSimulation || choosingMethod || checkout.provider !== 'flutterwave');
-      backButton.disabled = false;
-      heading.textContent = choosingMethod
-        ? 'Choose how to pay'
-        : sandboxSimulation
-          ? 'Run a sandbox test'
-          : selectedMethod === 'card'
-            ? 'Enter your card details'
-            : selectedMethod === 'mobile_money'
-              ? 'Enter your Mobile Money details'
+      const needsAddressInput = isCard || (isMobile && !hasCompleteBillingAddress);
+      addressPanel.hidden = !needsAddressInput;
+      if (isMobile) mobileFieldsRow.append(phonePanel);
+      else if (isCard) addressPanel.insertBefore(phonePanel, addressLine);
+      else addressPanel.append(phonePanel);
+      helper.hidden = false;
+      heading.textContent = sandboxSimulation
+        ? 'Run a sandbox test'
+        : selectedMethod === 'card'
+          ? 'Enter your card details'
+          : selectedMethod === 'mobile_money'
+            ? 'Enter your Mobile Money details'
+            : checkout.provider === 'flutterwave'
+              ? 'Choose a payment method'
               : 'Continue to secure checkout';
-      description.textContent = `${checkout.description} · ${choosingMethod ? 'Step 1 of 2: choose a payment method' : sandboxSimulation ? 'Step 1 of 1: select a test outcome' : checkout.provider === 'flutterwave' ? 'Step 2 of 2: enter payment details' : 'Your payment details are collected by the provider'}`;
-      continueButton.textContent = choosingMethod ? 'Continue' : sandboxSimulation ? 'Run sandbox test' : checkout.provider === 'flutterwave' ? 'Pay securely' : 'Open hosted checkout';
-      continueButton.disabled = choosingMethod && !selectedMethod;
+      description.textContent = `${checkout.description} · ${sandboxSimulation ? 'Sandbox test outcome' : checkout.provider === 'flutterwave' ? 'Step 2 of 2: payment details' : 'Your payment details are collected by the provider'}`;
+      continueButton.textContent = sandboxSimulation ? 'Run sandbox test' : checkout.provider === 'flutterwave' ? 'Pay securely' : 'Open hosted checkout';
+      continueButton.disabled = checkout.provider === 'flutterwave' && !sandboxSimulation && !selectedMethod;
       [cardNumber, expiryMonth, expiryYear, cvv].forEach((field) => { field.required = isCard; });
       phoneInput.required = isCard || isMobile;
       networkSelect.required = isMobile;
-      [addressLine, cityInput, stateInput, postalInput].forEach((field) => { field.required = isCard || isMobile; });
+      [addressLine, cityInput, stateInput, postalInput].forEach((field) => {
+        field.required = isCard || (isMobile && !hasCompleteBillingAddress);
+      });
       if (isMobile) loadMobileNetworks();
       clearError();
     };
@@ -376,6 +403,7 @@ function requestPaymentDetails(
     }
 
     form.append(
+      ...(checkout.provider === 'flutterwave' && !sandboxSimulation ? [paymentSteps] : []),
       amountPanel,
       ...(methodFieldset ? [methodFieldset] : []),
       sandboxPanel,
@@ -386,7 +414,7 @@ function requestPaymentDetails(
       error,
       actions,
     );
-    actions.append(cancel, backButton, continueButton);
+    actions.append(cancel, continueButton);
     panel.append(header, form);
     dialog.append(panel);
     dialog.setAttribute('aria-labelledby', heading.id);
@@ -395,6 +423,7 @@ function requestPaymentDetails(
     let settled = false;
     let popup: Window | null = null;
     let popupMonitor: number | undefined;
+    let providerRedirectTransactionId: string | null = null;
     const finish = (result: { details: CheckoutDetails; popup: Window | null } | null) => {
       if (settled) return;
       settled = true;
@@ -404,7 +433,6 @@ function requestPaymentDetails(
       dialog.removeEventListener('cancel', handleCancel);
       form.removeEventListener('submit', handleSubmit);
       cancel.removeEventListener('click', handleCancel);
-      backButton.removeEventListener('click', handleBack);
       dialog.remove();
       resolve(result);
     };
@@ -420,6 +448,7 @@ function requestPaymentDetails(
         || typeof event.data.transaction_id === 'number'
         ? event.data.transaction_id
         : undefined;
+      if (checkout.provider === 'flutterwave' && providerRedirectTransactionId) return;
       if (!popup || !selectedMethod) return;
       finish({
         details: { method: selectedMethod },
@@ -433,15 +462,12 @@ function requestPaymentDetails(
     };
     const showError = (reason: unknown) => {
       setError(reason instanceof Error ? reason.message : 'Unable to start this payment. Please try again.');
-      continueButton.disabled = false;
-      continueButton.textContent = currentStep === 'method'
-        ? 'Continue'
-        : sandboxSimulation
-          ? 'Run sandbox test'
-          : checkout.provider === 'flutterwave'
-            ? 'Pay securely'
-            : 'Open hosted checkout';
-      backButton.disabled = false;
+      continueButton.disabled = checkout.provider === 'flutterwave' && !sandboxSimulation && !selectedMethod;
+      continueButton.textContent = sandboxSimulation
+        ? 'Run sandbox test'
+        : checkout.provider === 'flutterwave'
+          ? 'Pay securely'
+          : 'Open hosted checkout';
       if (popup && !popup.closed) popup.close();
       popup = null;
     };
@@ -449,23 +475,10 @@ function requestPaymentDetails(
       if (popup && !popup.closed) popup.close();
       successCallback(callback);
     };
-    const handleBack = () => {
-      if (checkout.provider !== 'flutterwave' || currentStep !== 'details' || continueButton.disabled) return;
-      currentStep = 'method';
-      updateMethodFields();
-    };
+    let terminalProviderFailure = false;
     const handleSubmit = async (event: SubmitEvent) => {
       event.preventDefault();
       clearError();
-      if (checkout.provider === 'flutterwave' && currentStep === 'method') {
-        if (!selectedMethod) {
-          setError('Choose a payment method to continue.');
-          return;
-        }
-        currentStep = 'details';
-        updateMethodFields();
-        return;
-      }
       const method = selectedMethod;
       if (!method) {
         setError('Choose a payment method to continue.');
@@ -493,7 +506,6 @@ function requestPaymentDetails(
       }
       continueButton.disabled = true;
       continueButton.textContent = sandboxSimulation ? 'Running sandbox test...' : 'Starting secure checkout...';
-      backButton.disabled = true;
       try {
         const details: CheckoutDetails = {
           method,
@@ -553,18 +565,62 @@ function requestPaymentDetails(
         const redirectUrl = response.data?.redirect_url ?? '';
         if (redirectUrl) {
           if (!popup) throw new Error('The provider checkout window could not be opened.');
+          const transactionId = response.data?.provider_transaction_id;
+          if (!transactionId) throw new Error('The provider did not return a transaction reference.');
+          providerRedirectTransactionId = transactionId;
           popup.location.replace(redirectUrl);
-          dialog.close();
-          dialog.remove();
-          popupMonitor = window.setInterval(() => {
-            if (popup?.closed && !settled) {
-              window.setTimeout(() => {
-                if (!settled) {
-                  finish(null);
-                }
-              }, 500);
+          if (checkout.provider !== 'flutterwave') {
+            dialog.close();
+            dialog.remove();
+            popupMonitor = window.setInterval(() => {
+              if (popup?.closed && !settled) {
+                window.setTimeout(() => {
+                  if (!settled) finish(null);
+                }, 500);
+              }
+            }, 500);
+            return;
+          }
+          continueButton.textContent = 'Waiting for payment confirmation...';
+          for (let attempt = 0; attempt < 36 && !settled; attempt += 1) {
+            let verification: { data?: { verified?: boolean; provider_status?: string } };
+            try {
+              verification = await api.paymentGateways.verifyStatus({
+                reference: checkout.reference,
+                transaction_id: transactionId,
+                status_token: checkout.status_token,
+              }) as { data?: { verified?: boolean; provider_status?: string } };
+              clearError();
+            } catch (reason) {
+              if (settled) return;
+              const message = reason instanceof Error ? reason.message : 'Status check temporarily failed.';
+              setError(`${message} The checkout is still open; we will retry automatically.`);
+              await new Promise((resolve) => window.setTimeout(resolve, 5000));
+              continue;
             }
-          }, 500);
+            if (settled) return;
+            if (verification.data?.verified) {
+              finish({ details, popup });
+              onPaymentReturn({
+                status: 'successful',
+                transaction_id: transactionId,
+                tx_ref: checkout.reference,
+              });
+              return;
+            }
+            if (['failed', 'declined', 'cancelled', 'canceled', 'reversed'].includes(
+              (verification.data?.provider_status ?? '').toLowerCase(),
+            )) {
+              terminalProviderFailure = true;
+              throw new Error('The provider declined or cancelled this payment. No payment was credited.');
+            }
+            await new Promise((resolve) => window.setTimeout(resolve, 5000));
+          }
+          if (!settled) {
+            setError('The provider has not confirmed this payment yet. Do not retry until you check your account or contact the school office.');
+            continueButton.disabled = true;
+            continueButton.textContent = 'Awaiting confirmation';
+          }
           return;
         }
         const transactionId = response.data?.provider_transaction_id;
@@ -588,6 +644,7 @@ function requestPaymentDetails(
           if (['failed', 'declined', 'cancelled', 'canceled', 'reversed'].includes(
             (verification.data?.provider_status ?? '').toLowerCase(),
           )) {
+            terminalProviderFailure = true;
             throw new Error(sandboxSimulation
               ? 'Sandbox payment simulated as failed. No amount was credited. Close checkout and start a new payment to test again.'
               : 'The provider declined or cancelled this payment.');
@@ -599,13 +656,16 @@ function requestPaymentDetails(
         }
       } catch (reason) {
         showError(reason);
+        if (terminalProviderFailure) {
+          continueButton.disabled = true;
+          continueButton.textContent = 'Payment unsuccessful';
+        }
       }
     };
 
     dialog.addEventListener('cancel', handleCancel);
     form.addEventListener('submit', handleSubmit);
     cancel.addEventListener('click', handleCancel);
-    backButton.addEventListener('click', handleBack);
     updateMethodFields();
     dialog.showModal();
   });

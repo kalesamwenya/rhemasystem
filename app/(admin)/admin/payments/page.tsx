@@ -38,6 +38,7 @@ type PaymentLedgerRecord = Omit<PaymentReceiptData, 'receipt_token'> & {
   status: 'posted' | 'pending' | 'paid' | 'failed' | 'void';
   payment_purpose: 'tuition' | 'assessment' | 'liability';
   liability_charge_id?: number | null;
+  liability_allocations?: { charge_id: number; amount: number }[];
   assessment_type: 'quiz' | 'exam' | 'assignment' | null;
   assessment_id: number | null;
   liability_type: 'tuition' | 'missed_audio' | 'assignment' | 'quiz' | 'exam' | 'other_penalty' | null;
@@ -88,6 +89,14 @@ const formatMoney = (amount: number, currency: string) =>
 const formatRecordClassification = (record: PaymentLedgerRecord) =>
   [record.payment_purpose, record.liability_type, record.assessment_type, record.term].filter(Boolean).join(' · ') || '—';
 
+const formatLiabilityAllocations = (record: PaymentLedgerRecord, records: PaymentLedgerRecord[]) => {
+  if (!record.liability_allocations?.length) return null;
+  return record.liability_allocations.map((allocation) => {
+    const charge = records.find((item) => item.entry_type === 'charge' && item.id === allocation.charge_id);
+    return `${charge?.reference || `Invoice ${allocation.charge_id}`} (${formatMoney(allocation.amount, record.currency)})`;
+  }).join(' · ');
+};
+
 const getStatusBadge = (status: PaymentAccount['status']) => {
   switch (status) {
     case 'Settled': return 'border-emerald-100 bg-emerald-50 text-emerald-700';
@@ -118,8 +127,11 @@ const accountOutstanding = (records: PaymentLedgerRecord[]) => {
   ).reduce((total, charge) => {
     const paid = records.filter((payment) =>
       payment.entry_type === 'payment' && payment.status === 'paid' && payment.payment_purpose === 'liability'
-      && payment.liability_charge_id === charge.id
-    ).reduce((sum, payment) => sum + payment.amount, 0);
+    ).reduce((sum, payment) => sum + (
+      payment.liability_charge_id === charge.id
+        ? payment.amount
+        : payment.liability_allocations?.find((allocation) => allocation.charge_id === charge.id)?.amount ?? 0
+    ), 0);
     return total + Math.max(0, charge.amount - paid);
   }, 0);
   return Math.max(0, tuitionCharges - tuitionPaid) + liabilityDue;
@@ -530,7 +542,7 @@ export default function AdminPaymentsPage() {
     const quoteCsv = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
     const records = [...selectedAccount.records].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
     const rows = [
-      ['Date', 'Student ID', 'Student', 'Cohort', 'Record type', 'Description', 'Purpose', 'Liability type', 'Assessment type', 'Term', 'Amount', 'Currency', 'Status', 'Reference', 'Payment method', 'Provider transaction reference', 'Related charge ID', 'Receipt available'],
+      ['Date', 'Student ID', 'Student', 'Cohort', 'Record type', 'Description', 'Purpose', 'Liability type', 'Assessment type', 'Term', 'Amount', 'Currency', 'Status', 'Reference', 'Payment method', 'Provider transaction reference', 'Related charge ID', 'Liability allocations', 'Receipt available'],
       ...records.map((record) => [
         new Date(record.created_at).toISOString(),
         selectedAccount.id,
@@ -549,6 +561,7 @@ export default function AdminPaymentsPage() {
         record.gateway,
         record.gateway_transaction_id,
         record.liability_charge_id,
+        formatLiabilityAllocations(record, records),
         record.receipt_path || paymentReceipts.some((receipt) => receipt.id === record.id) ? 'Yes' : 'No',
       ]),
     ];
@@ -625,7 +638,7 @@ export default function AdminPaymentsPage() {
     if (!selectedLedgerAccount) return;
     const quoteCsv = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
     const rows = [
-      ['Date', 'Student ID', 'Student', 'Cohort', 'Record type', 'Description', 'Purpose', 'Liability type', 'Assessment type', 'Term', 'Amount', 'Currency', 'Status', 'Reference', 'Payment method', 'Provider transaction reference', 'Related charge ID', 'Receipt available'],
+      ['Date', 'Student ID', 'Student', 'Cohort', 'Record type', 'Description', 'Purpose', 'Liability type', 'Assessment type', 'Term', 'Amount', 'Currency', 'Status', 'Reference', 'Payment method', 'Provider transaction reference', 'Related charge ID', 'Liability allocations', 'Receipt available'],
       ...selectedStudentLedgerRecords.map((record) => [
         new Date(record.created_at).toISOString(),
         record.student_id,
@@ -644,6 +657,7 @@ export default function AdminPaymentsPage() {
         record.gateway,
         record.gateway_transaction_id,
         record.liability_charge_id,
+        formatLiabilityAllocations(record, records),
         record.receipt_path || record.receipt_token ? 'Yes' : 'No',
       ]),
     ];
@@ -1310,6 +1324,7 @@ export default function AdminPaymentsPage() {
                     const selectedStatus = statusDrafts[record.id] ?? record.status;
                     const needsReceipt = selectedStatus === 'paid' && !record.receipt_path;
                     const canSaveStatus = selectedStatus !== record.status || needsReceipt;
+                    const liabilityAllocations = formatLiabilityAllocations(record, records);
                     return (
                       <tr key={`${record.entry_type}-${record.id}`} className="align-top transition-colors hover:bg-slate-50/70">
                         <td className="whitespace-nowrap px-4 py-4 text-xs text-slate-500">{new Date(record.created_at).toLocaleString()}</td>
@@ -1317,6 +1332,7 @@ export default function AdminPaymentsPage() {
                           <span className={`inline-flex rounded-full px-2 py-1 text-[10px] font-bold uppercase ${record.entry_type === 'charge' ? 'bg-amber-50 text-amber-800' : 'bg-blue-50 text-blue-800'}`}>{record.entry_type}</span>
                           <p className="mt-2 font-semibold leading-5 text-slate-950">{record.description}</p>
                           <p className="mt-1 text-xs text-slate-500">{formatRecordClassification(record)}</p>
+                          {liabilityAllocations && <p className="mt-1 text-[10px] leading-4 text-slate-500">Applied to: {liabilityAllocations}</p>}
                         </td>
                         <td className="max-w-[180px] break-all px-4 py-4 font-mono text-xs">{record.reference}</td>
                         <td className="whitespace-nowrap px-4 py-4 font-mono text-sm font-bold text-slate-950">{formatMoney(record.amount, record.currency)}</td>
@@ -1600,10 +1616,15 @@ export default function AdminPaymentsPage() {
                   const liabilityBalances = charges.filter((charge) => !isTuitionCharge(charge)).map((charge) => {
                     const relatedPayments = selectedAccount.records.filter((payment) =>
                       payment.entry_type === 'payment' && payment.payment_purpose === 'liability'
-                      && payment.liability_charge_id === charge.id
+                      && (payment.liability_charge_id === charge.id
+                        || payment.liability_allocations?.some((allocation) => allocation.charge_id === charge.id))
                     );
-                    const paid = relatedPayments.filter((payment) => payment.status === 'paid').reduce((sum, payment) => sum + payment.amount, 0);
-                    const pending = relatedPayments.filter((payment) => payment.status === 'pending').reduce((sum, payment) => sum + payment.amount, 0);
+                    const allocationAmount = (payment: PaymentLedgerRecord) =>
+                      payment.liability_charge_id === charge.id
+                        ? payment.amount
+                        : payment.liability_allocations?.find((allocation) => allocation.charge_id === charge.id)?.amount ?? 0;
+                    const paid = relatedPayments.filter((payment) => payment.status === 'paid').reduce((sum, payment) => sum + allocationAmount(payment), 0);
+                    const pending = relatedPayments.filter((payment) => payment.status === 'pending').reduce((sum, payment) => sum + allocationAmount(payment), 0);
                     return { charge, paid, pending, due: charge.status === 'posted' ? Math.max(0, charge.amount - paid) : 0 };
                   });
                   const liabilitiesDue = liabilityBalances.reduce((sum, item) => sum + item.due, 0);
@@ -1700,6 +1721,7 @@ export default function AdminPaymentsPage() {
                           const selectedStatus = statusDrafts[record.id] ?? record.status;
                           const needsReceipt = record.entry_type === 'payment' && selectedStatus === 'paid' && !record.receipt_path;
                           const canSaveStatus = selectedStatus !== record.status || needsReceipt;
+                          const liabilityAllocations = formatLiabilityAllocations(record, selectedAccount.records);
                           return (
                             <tr key={`${record.entry_type}-${record.id}`} className="align-top transition-colors hover:bg-slate-50/70">
                               <td className="whitespace-nowrap px-5 py-5 text-xs text-slate-500">{new Date(record.created_at).toLocaleString()}</td>
@@ -1707,6 +1729,7 @@ export default function AdminPaymentsPage() {
                                 <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${record.entry_type === 'charge' ? 'bg-amber-50 text-amber-800' : 'bg-blue-50 text-blue-800'}`}>{record.entry_type}</span>
                                 <p className="mt-2 font-semibold leading-6 text-slate-950">{record.description}</p>
                                 <p className="mt-1.5 text-xs text-slate-500">{record.payment_purpose} · {record.liability_type || record.assessment_type || record.term || '—'}</p>
+                                {liabilityAllocations && <p className="mt-1.5 text-[10px] leading-4 text-slate-500">Applied to: {liabilityAllocations}</p>}
                               </td>
                               <td className="max-w-[220px] break-all px-5 py-5 font-mono text-xs">{record.reference}</td>
                               <td className="whitespace-nowrap px-5 py-5 font-mono text-sm font-bold text-slate-950">{formatMoney(record.amount, record.currency)}</td>

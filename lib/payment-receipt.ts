@@ -125,7 +125,9 @@ export async function createPaymentReceiptPdf(payment: PaymentReceiptData): Prom
         useCORS: true,
         backgroundColor: '#ffffff',
         onclone: (clonedDocument: Document) => {
-          const clonedReceipt = clonedDocument.getElementById(receiptSourceId);
+          const clonedReceipt = clonedDocument.querySelector<HTMLDivElement>(
+            `.html2pdf__container #${receiptSourceId}`,
+          );
           if (!clonedReceipt) throw new Error('The receipt could not be prepared for PDF rendering.');
           clonedReceipt.style.position = 'static';
           clonedReceipt.style.left = 'auto';
@@ -262,7 +264,9 @@ export async function createOrderPaymentReceiptPdf(payment: OrderPaymentReceiptD
         useCORS: true,
         backgroundColor: '#ffffff',
         onclone: (clonedDocument: Document) => {
-          const clonedReceipt = clonedDocument.getElementById(receiptSourceId);
+          const clonedReceipt = clonedDocument.querySelector<HTMLDivElement>(
+            `.html2pdf__container #${receiptSourceId}`,
+          );
           if (!clonedReceipt) throw new Error('The receipt could not be prepared for PDF rendering.');
           clonedReceipt.style.position = 'static';
           clonedReceipt.style.left = 'auto';

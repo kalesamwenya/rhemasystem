@@ -82,7 +82,8 @@ export default function StudentBillingPage() {
   const [activityRequests, setActivityRequests] = useState<StudentActivityRequest[]>([]);
   const [amount, setAmount] = useState('');
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
-  const [paymentTarget, setPaymentTarget] = useState('tuition');
+  const [paymentTarget, setPaymentTarget] = useState<'tuition' | 'liabilities'>('tuition');
+  const [selectedLiabilityIds, setSelectedLiabilityIds] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -92,9 +93,16 @@ export default function StudentBillingPage() {
   const [invoiceLoadingId, setInvoiceLoadingId] = useState<number | null>(null);
   const [invoicePreview, setInvoicePreview] = useState<{ url: string; fileName: string } | null>(null);
   const paymentDialogRef = useRef<HTMLDivElement>(null);
-  const selectedLiability = paymentTarget === 'tuition'
-    ? null
-    : account?.liabilities.find((liability) => String(liability.id) === paymentTarget) ?? null;
+  const payableLiabilities = account?.liabilities.filter((liability) =>
+    (liability.outstanding_amount || 0) > 0 && (liability.pending_amount || 0) <= 0
+  ) ?? [];
+  const selectedLiabilities = payableLiabilities.filter((liability) => selectedLiabilityIds.includes(liability.id));
+  const selectedLiabilityTotal = Math.round(selectedLiabilities.reduce(
+    (total, liability) => total + (liability.outstanding_amount || 0),
+    0,
+  ) * 100) / 100;
+  const allPayableLiabilitiesSelected = payableLiabilities.length > 0
+    && payableLiabilities.every((liability) => selectedLiabilityIds.includes(liability.id));
 
   const closeInvoicePreview = useCallback(() => setInvoicePreview(null), []);
 
@@ -122,6 +130,7 @@ export default function StudentBillingPage() {
 
   const openPaymentModal = () => {
     setPaymentTarget('tuition');
+    setSelectedLiabilityIds([]);
     setAmount(account && account.amount_due > 0 ? account.amount_due.toFixed(2) : '');
     setError('');
     setPaymentModalOpen(true);
@@ -228,11 +237,12 @@ export default function StudentBillingPage() {
   const startPayment = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!account) return;
-    if (paymentTarget !== 'tuition' && !selectedLiability) {
-      setError('Choose an outstanding liability to pay.');
+    const isLiabilityPayment = paymentTarget === 'liabilities';
+    if (isLiabilityPayment && selectedLiabilities.length === 0) {
+      setError('Select at least one outstanding liability to pay.');
       return;
     }
-    const paymentAmount = Number(amount);
+    const paymentAmount = isLiabilityPayment ? selectedLiabilityTotal : Number(amount);
     if (!Number.isFinite(paymentAmount) || paymentAmount <= 0 || paymentAmount > 100000000) {
       setError('Enter a payment amount greater than zero and within the transaction limit.');
       return;
@@ -241,8 +251,8 @@ export default function StudentBillingPage() {
     setPaying(true);
     setError('');
     try {
-      const response = (selectedLiability
-        ? await api.students.initiateLiabilityPayment(selectedLiability.id)
+      const response = (isLiabilityPayment
+        ? await api.students.initiateLiabilityPayment(selectedLiabilities.map((liability) => liability.id))
         : await api.students.initiateMyPayment(paymentAmount)) as { data: FlutterwaveInlineCheckout };
       await openFlutterwaveInlineCheckout(response.data, async (transaction) => {
         const transactionId = String(transaction.transaction_id ?? '');
@@ -252,14 +262,14 @@ export default function StudentBillingPage() {
           return;
         }
         setVerifying(true);
-        setNotice(`Confirming your ${selectedLiability ? 'liability' : 'account'} payment securely...`);
+        setNotice(`Confirming your ${isLiabilityPayment ? 'liability' : 'account'} payment securely...`);
         try {
           const verification = await api.students.verifyMyPayment(transactionId, response.data.reference) as { message?: string };
-          setNotice(verification.message || `Payment confirmed. Your ${selectedLiability ? 'liability' : 'account'} has been updated.`);
+          setNotice(verification.message || `Payment confirmed. Your ${isLiabilityPayment ? 'liabilities' : 'account'} have been updated.`);
           setPaymentModalOpen(false);
           try {
             await uploadConfirmedReceipt(response.data.reference, transactionId);
-            setNotice(`Payment confirmed. Your ${selectedLiability ? 'liability is settled and your' : ''} branded receipt has been saved to your billing account.`);
+            setNotice(`Payment confirmed. Your ${isLiabilityPayment ? 'liabilities are settled and your' : ''} branded receipt has been saved to your billing account.`);
           } catch (reason) {
             setError(`Payment confirmed, but the receipt PDF could not be saved: ${reason instanceof Error ? reason.message : 'Please try again from your billing activity.'}`);
           }
@@ -272,7 +282,7 @@ export default function StudentBillingPage() {
         }
       }, () => {
         setPaying(false);
-        setNotice('Checkout closed. No payment was confirmed.');
+        setNotice('Checkout closed before confirmation. Refresh your account before trying again.');
         void loadBilling().catch((reason: unknown) => {
           setError(reason instanceof Error ? reason.message : 'Unable to refresh your billing account.');
         });
@@ -311,9 +321,7 @@ export default function StudentBillingPage() {
         preview = window.open('about:blank', '_blank');
         if (!preview) throw new Error('Allow pop-ups to open the receipt preview.');
       }
-      const pdf = transaction.receipt_path
-        ? await api.students.myPaymentReceiptFile(transaction.id, mode === 'view' ? 'inline' : 'attachment')
-        : await createPaymentReceiptPdf(paymentReceipt);
+      const pdf = await createPaymentReceiptPdf(paymentReceipt);
       if (preview) {
         const url = URL.createObjectURL(pdf);
         preview.location.replace(url);
@@ -517,12 +525,16 @@ export default function StudentBillingPage() {
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-blue-200">Secure checkout</p>
                 <h2 id="student-payment-title" className="mt-1 text-xl font-bold">Make a payment</h2>
-                <p id="student-payment-description" className="mt-1 text-xs text-blue-100/80">Choose what to pay and enter the amount.</p>
+                <p id="student-payment-description" className="mt-1 text-xs text-blue-100/80">Step 1 of 2 · Review what you want to pay.</p>
               </div>
               <button type="button" aria-label="Close payment dialog" disabled={paying || verifying} onClick={() => setPaymentModalOpen(false)} className="rounded-xl p-2 text-blue-100 transition hover:bg-white/10 hover:text-white disabled:opacity-50">
                 <X className="h-5 w-5" />
               </button>
             </div>
+            <ol aria-label="Payment steps" className="grid grid-cols-2 gap-2 border-b border-slate-100 px-5 py-3 text-xs sm:px-6">
+              <li aria-current="step" className="flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 font-bold text-blue-900"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-blue-700 text-[10px] text-white">1</span>Review payment</li>
+              <li className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 font-semibold text-slate-500"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-200 text-[10px] text-slate-600">2</span>Payment details</li>
+            </ol>
             <div className="space-y-5 p-5 sm:p-6">
               <form onSubmit={(event) => void startPayment(event)} className="space-y-5">
                   <label className="block">
@@ -530,54 +542,87 @@ export default function StudentBillingPage() {
                     <select
                       value={paymentTarget}
                       onChange={(event) => {
-                        const target = event.target.value;
+                        const target = event.target.value as 'tuition' | 'liabilities';
                         setPaymentTarget(target);
+                        setSelectedLiabilityIds([]);
                         setError('');
                         if (target === 'tuition') setAmount(account.amount_due > 0 ? account.amount_due.toFixed(2) : '');
-                        else {
-                          const liability = account.liabilities.find((item) => String(item.id) === target);
-                          setAmount(liability?.outstanding_amount ? liability.outstanding_amount.toFixed(2) : '');
-                        }
+                        else setAmount('');
                       }}
                       className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-900 outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
                     >
                       <option value="tuition">Tuition / student account</option>
-                      {account.liabilities.filter((liability) => (liability.outstanding_amount || 0) > 0).map((liability) => (
-                        <option key={liability.id} value={String(liability.id)} disabled={(liability.pending_amount || 0) > 0}>
-                          {liability.description}{(liability.pending_amount || 0) > 0 ? ' · payment pending' : ` · ${money(liability.outstanding_amount || 0, liability.currency)} due`}
-                        </option>
-                      ))}
+                      <option value="liabilities">Other liabilities · select invoices or pay the total</option>
                     </select>
                   </label>
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{selectedLiability ? 'Invoice balance' : 'Tuition payment'}</p>
-                    <p className="mt-1 text-sm font-semibold text-slate-800">{selectedLiability ? selectedLiability.description : 'Part-pay your tuition or add money to your account credit.'}</p>
-                    {selectedLiability && <p className="mt-1 text-xs text-slate-500">Outstanding {money(selectedLiability.outstanding_amount || 0, selectedLiability.currency)}</p>}
-                  </div>
+                  {paymentTarget === 'liabilities' ? (
+                    <fieldset className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                      <legend className="px-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Choose liabilities</legend>
+                      <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-blue-100 bg-white p-3">
+                        <input
+                          type="checkbox"
+                          checked={allPayableLiabilitiesSelected}
+                          disabled={payableLiabilities.length === 0}
+                          onChange={(event) => setSelectedLiabilityIds(event.target.checked ? payableLiabilities.map((liability) => liability.id) : [])}
+                          className="mt-0.5 h-4 w-4 accent-blue-700"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-xs font-bold text-slate-900">Select all eligible liabilities</span>
+                          <span className="mt-0.5 block text-[11px] text-slate-500">Total outstanding: {money(payableLiabilities.reduce((total, liability) => total + (liability.outstanding_amount || 0), 0), account.currency)}</span>
+                        </span>
+                      </label>
+                      {payableLiabilities.length > 0 ? (
+                        <div className="max-h-48 space-y-2 overflow-y-auto">
+                          {payableLiabilities.map((liability) => (
+                            <label key={liability.id} className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-white p-3">
+                              <input
+                                type="checkbox"
+                                checked={selectedLiabilityIds.includes(liability.id)}
+                                onChange={(event) => setSelectedLiabilityIds((current) => event.target.checked
+                                  ? [...current, liability.id]
+                                  : current.filter((id) => id !== liability.id))}
+                                className="mt-0.5 h-4 w-4 accent-blue-700"
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-xs font-bold text-slate-900">{liability.description}</span>
+                                <span className="mt-0.5 block text-[10px] text-slate-500">Invoice {liability.reference} · {liability.term}</span>
+                              </span>
+                              <span className="shrink-0 text-xs font-bold text-slate-800">{money(liability.outstanding_amount || 0, liability.currency)}</span>
+                            </label>
+                          ))}
+                        </div>
+                      ) : <p className="rounded-xl bg-white p-3 text-xs text-slate-500">No eligible liabilities are available to pay. Pending invoices cannot be selected.</p>}
+                    </fieldset>
+                  ) : (
+                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Tuition payment</p>
+                      <p className="mt-1 text-sm font-semibold text-slate-800">Part-pay your tuition or add money to your account credit.</p>
+                    </div>
+                  )}
                   <label className="block">
-                    <span className="text-xs font-bold text-slate-700">Amount ({selectedLiability?.currency || account.currency})</span>
+                    <span className="text-xs font-bold text-slate-700">{paymentTarget === 'liabilities' ? 'Selected liability total' : `Amount (${account.currency})`}</span>
                     <div className="mt-1.5 flex overflow-hidden rounded-xl border border-slate-200 focus-within:border-blue-700 focus-within:ring-2 focus-within:ring-blue-100">
-                      <span className="flex items-center border-r border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-500">{selectedLiability?.currency || account.currency}</span>
+                      <span className="flex items-center border-r border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-500">{account.currency}</span>
                       <input
                         type="number"
                         required
                         min="0.01"
-                        max={selectedLiability ? selectedLiability.outstanding_amount : 100000000}
+                        max={100000000}
                         step="0.01"
-                        value={amount}
-                        readOnly={Boolean(selectedLiability)}
+                        value={paymentTarget === 'liabilities' ? selectedLiabilityTotal.toFixed(2) : amount}
+                        readOnly={paymentTarget === 'liabilities'}
                         onChange={(event) => setAmount(event.target.value)}
-                        placeholder={!selectedLiability && account.amount_due > 0 ? account.amount_due.toFixed(2) : 'Enter payment amount'}
+                        placeholder={paymentTarget === 'tuition' && account.amount_due > 0 ? account.amount_due.toFixed(2) : 'Enter payment amount'}
                         className="w-full px-3 py-3 text-sm font-semibold text-slate-900 outline-none read-only:bg-slate-100"
                       />
                     </div>
-                    {!selectedLiability && <p className="mt-1.5 text-[11px] leading-5 text-slate-500">Pay partially or more than your tuition balance. Any excess becomes account credit.</p>}
+                    {paymentTarget === 'tuition' && <p className="mt-1.5 text-[11px] leading-5 text-slate-500">Pay partially or more than your tuition balance. Any excess becomes account credit.</p>}
                   </label>
                   <p className="rounded-xl bg-blue-50 px-3 py-2.5 text-xs leading-5 text-blue-900">Your selected payment provider securely handles payment details and any one-time verification codes. Never share a code with anyone.</p>
                   {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-800">{error}</p>}
                   <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
                     <button type="button" disabled={paying || verifying} onClick={() => setPaymentModalOpen(false)} className="rounded-xl px-4 py-2.5 text-xs font-bold text-slate-600 transition hover:bg-slate-100 disabled:opacity-50">Cancel</button>
-                    <button type="submit" disabled={paying || verifying || (Boolean(selectedLiability) && (selectedLiability?.pending_amount || 0) > 0)} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60">
+                    <button type="submit" disabled={paying || verifying || (paymentTarget === 'liabilities' && selectedLiabilities.length === 0)} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60">
                       {paying || verifying ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
                       {paying ? 'Opening secure checkout…' : verifying ? 'Verifying payment…' : 'Continue to secure checkout'}
                     </button>
