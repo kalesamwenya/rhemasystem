@@ -12,6 +12,13 @@ export type PaymentCheckout = {
     name: string;
     phone_number?: string;
   };
+  billing_address?: {
+    line1?: string;
+    city?: string;
+    state?: string;
+    postal_code?: string;
+    country?: string;
+  };
   description: string;
   status_token?: string;
 };
@@ -210,12 +217,20 @@ function requestPaymentDetails(
     addressHeading.className = 'text-xs font-black uppercase tracking-wider text-slate-500';
     addressHeading.textContent = 'Billing address';
     addressPanel.append(phoneInput);
-    const addressLine = addInput(addressPanel, 'Street address', { name: 'line1', maxLength: 120 });
+    const addressLine = addInput(addressPanel, 'Street address', {
+      name: 'line1', maxLength: 120, value: checkout.billing_address?.line1 ?? '',
+    });
     const addressRow = document.createElement('div');
     addressRow.className = 'grid grid-cols-2 gap-3';
-    const cityInput = addInput(addressRow, 'City', { name: 'city', maxLength: 60 });
-    const stateInput = addInput(addressRow, 'Province / state', { name: 'state', maxLength: 60 });
-    const postalInput = addInput(addressPanel, 'Postal code', { name: 'postal_code', maxLength: 20 });
+    const cityInput = addInput(addressRow, 'City', {
+      name: 'city', maxLength: 60, value: checkout.billing_address?.city ?? '',
+    });
+    const stateInput = addInput(addressRow, 'Province / state', {
+      name: 'state', maxLength: 60, value: checkout.billing_address?.state ?? '',
+    });
+    const postalInput = addInput(addressPanel, 'Postal code', {
+      name: 'postal_code', maxLength: 20, value: checkout.billing_address?.postal_code ?? '',
+    });
     addressPanel.prepend(addressHeading);
     addressPanel.append(addressRow);
 
@@ -489,7 +504,7 @@ function requestPaymentDetails(
               city: cityInput.value.trim(),
               state: stateInput.value.trim(),
               postal_code: postalInput.value.trim(),
-              country: 'ZM',
+              country: checkout.billing_address?.country ?? 'ZM',
             },
             ...(method === 'mobile_money'
               ? { network: networkSelect.value }

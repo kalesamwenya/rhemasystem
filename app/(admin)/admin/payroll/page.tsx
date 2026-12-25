@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
-import { AlertTriangle, CheckCircle2, CirclePlus, Loader2, Pencil, ShieldCheck, Trash2 } from 'lucide-react';
+import { CheckCircle2, CirclePlus, Loader2, Pencil, ShieldCheck, Trash2 } from 'lucide-react';
 import { confirmWithApp } from '@/components/ui/app-dialogs';
 import { api } from '@/lib/api';
 import { financeInputClass, localDateString } from '@/components/admin/finance/types';
+import PayrollOperations from '@/components/admin/payroll/PayrollOperations';
 
 type PayeBand = {
   threshold: number;
@@ -87,6 +88,7 @@ function percentage(value: string | number): string {
 }
 
 export default function PayrollPage() {
+  const [activeTab, setActiveTab] = useState<'run' | 'schedules' | 'payslips'>('run');
   const [schedules, setSchedules] = useState<PayrollSchedule[]>([]);
   const [canVerify, setCanVerify] = useState(false);
   const [draft, setDraft] = useState<ScheduleDraft>(blankDraft);
@@ -156,6 +158,37 @@ export default function PayrollPage() {
 
   async function saveSchedule(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const payeBands = draft.paye_bands.map((band) => ({
+      threshold: Number(band.threshold),
+      rate_percent: Number(band.rate_percent),
+    }));
+    let previousThreshold = -1;
+    for (let index = 0; index < draft.paye_bands.length; index += 1) {
+      const sourceBand = draft.paye_bands[index];
+      const band = payeBands[index];
+      if (!sourceBand.threshold.trim() || !Number.isFinite(band.threshold) || band.threshold < 0) {
+        setError(`PAYE band ${index + 1} needs a non-negative threshold.`);
+        setNotice('');
+        return;
+      }
+      if (index === 0 && band.threshold !== 0) {
+        setError('The first PAYE band threshold must be exactly 0 ZMW.');
+        setNotice('');
+        return;
+      }
+      if (index > 0 && band.threshold <= previousThreshold) {
+        setError(`PAYE band ${index + 1} threshold must be greater than the previous band threshold.`);
+        setNotice('');
+        return;
+      }
+      if (!sourceBand.rate_percent.trim() || !Number.isFinite(band.rate_percent)
+        || band.rate_percent < 0 || band.rate_percent > 100) {
+        setError(`PAYE band ${index + 1} rate must be between 0 and 100 percent.`);
+        setNotice('');
+        return;
+      }
+      previousThreshold = band.threshold;
+    }
     setSaving(true);
     setError('');
     setNotice('');
@@ -163,10 +196,7 @@ export default function PayrollPage() {
       const response: unknown = await api.payroll.saveSchedule({
         ...(editingId ? { id: editingId } : {}),
         effective_from: draft.effective_from,
-        paye_bands: draft.paye_bands.map((band) => ({
-          threshold: Number(band.threshold),
-          rate_percent: Number(band.rate_percent),
-        })),
+        paye_bands: payeBands,
         napsa_employee_percent: Number(draft.napsa_employee_percent),
         napsa_employer_percent: Number(draft.napsa_employer_percent),
         napsa_monthly_ceiling: Number(draft.napsa_monthly_ceiling),
@@ -224,25 +254,29 @@ export default function PayrollPage() {
       <header>
         <p className="text-[11px] font-black uppercase tracking-[0.22em] text-red-600">Finance</p>
         <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-900">Payroll</h1>
-        <p className="mt-1 text-sm text-slate-500">Maintain Zambia statutory rates by effective date.</p>
+        <p className="mt-1 text-sm text-slate-500">Manage monthly pay, payslips, and verified statutory schedules.</p>
       </header>
 
-      <section role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
-        <div className="flex items-start gap-3">
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
-          <div>
-            <h2 className="font-black text-amber-950">Payroll calculations and payslips are not available</h2>
-            <p className="mt-1 text-sm leading-6 text-amber-900">
-              This page stores effective-dated PAYE, NAPSA, and NHIMA schedules. It does not calculate payroll or issue payslips. No default statutory rates are assumed; 2027 payroll must remain blocked until its official schedule is entered and verified.
-            </p>
-          </div>
-        </div>
-      </section>
+      <div role="tablist" aria-label="Payroll sections" className="flex flex-wrap gap-2 border-b border-slate-200">
+        {([
+          ['run', 'Make a pay'],
+          ['payslips', 'Payslips'],
+          ['schedules', 'Statutory schedules'],
+        ] as const).map(([tab, label]) => (
+          <button key={tab} type="button" role="tab" aria-selected={activeTab === tab} onClick={() => setActiveTab(tab)} className={`border-b-2 px-4 py-3 text-sm font-bold transition ${activeTab === tab ? 'border-red-700 text-red-800' : 'border-transparent text-slate-500 hover:text-slate-900'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
 
-      {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
-      {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
+      {activeTab !== 'schedules' ? (
+        <PayrollOperations key={activeTab} tab={activeTab} />
+      ) : (
+        <>
+          {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
+          {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-5">
           <h2 className="text-lg font-black text-slate-900">{editingId ? 'Edit schedule draft' : 'Add statutory schedule'}</h2>
           <p className="mt-1 text-sm text-slate-500">Saving creates a draft. A different owner, administrator, or IT administrator must verify the official source before the schedule is approved.</p>
@@ -255,7 +289,7 @@ export default function PayrollPage() {
 
           <fieldset className="space-y-3">
             <legend className="text-sm font-black text-slate-900">Monthly PAYE bands</legend>
-            <p className="text-xs text-slate-500">Enter each band&apos;s lower threshold in ZMW and marginal rate. The first threshold must be zero.</p>
+            <p className="text-xs text-slate-500">Enter each band&apos;s lower threshold in ZMW and marginal rate. Start at 0, then enter strictly increasing thresholds. Rates must be 0–100%.</p>
             {draft.paye_bands.map((band, index) => (
               <div key={index} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
                 <label className="text-xs font-bold text-slate-700">
@@ -331,9 +365,9 @@ export default function PayrollPage() {
             {editingId && <button type="button" onClick={resetDraft} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700">Cancel edit</button>}
           </div>
         </form>
-      </section>
+          </section>
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 p-5">
           <h2 className="text-lg font-black text-slate-900">Schedule history</h2>
           <p className="mt-1 text-sm text-slate-500">Verified schedules are retained when a later version takes effect.</p>
@@ -370,14 +404,16 @@ export default function PayrollPage() {
             ))}
           </div>
         )}
-      </section>
+          </section>
 
-      <section className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-5">
+          <section className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-5">
         <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-slate-500" />
         <p className="text-sm leading-6 text-slate-600">
-          Rate schedules can be entered whenever legislation changes and are stored with their effective dates and verification history. This is schedule management only; employee payroll calculations, payroll runs, and payslip generation are separate functionality and are not enabled yet.
+          Only a separately verified schedule can be used to calculate payroll. Schedules are retained with their effective dates and verification history.
         </p>
-      </section>
+          </section>
+        </>
+      )}
     </div>
   );
 }

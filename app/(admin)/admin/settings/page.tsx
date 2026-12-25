@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Bell, CalendarRange, CreditCard, Database, GraduationCap, Save, ShieldCheck, Wallet } from 'lucide-react';
+import { Bell, CalendarRange, CreditCard, Database, GraduationCap, MessageCircle, Save, ShieldCheck, Wallet } from 'lucide-react';
 import { api } from '@/lib/api';
 
 type TermDates = {
@@ -33,6 +33,13 @@ type PaymentGatewayConfiguration = {
     environment: 'sandbox' | 'production';
     active: boolean;
   }>;
+};
+
+type TwilioConfiguration = {
+  enabled: boolean;
+  configured: boolean;
+  account_sid_masked: string;
+  from_number: string;
 };
 
 type GatewayCredentialFields = Record<GatewayProvider, Record<string, string>>;
@@ -188,6 +195,17 @@ export default function SettingsHub() {
   const [gatewayTestBusy, setGatewayTestBusy] = useState(false);
   const [gatewayFeedback, setGatewayFeedback] = useState('');
   const [gatewayFeedbackIsError, setGatewayFeedbackIsError] = useState(false);
+  const [twilioConfig, setTwilioConfig] = useState<TwilioConfiguration | null>(null);
+  const [twilioCredentials, setTwilioCredentials] = useState({
+    account_sid: '',
+    auth_token: '',
+    from_number: '',
+    enabled: false,
+  });
+  const [twilioBusy, setTwilioBusy] = useState(false);
+  const [twilioTestBusy, setTwilioTestBusy] = useState(false);
+  const [twilioFeedback, setTwilioFeedback] = useState('');
+  const [twilioFeedbackIsError, setTwilioFeedbackIsError] = useState(false);
 
   const navItems = [
     { name: 'Admissions', icon: GraduationCap },
@@ -195,6 +213,7 @@ export default function SettingsHub() {
     { name: 'Finance', icon: Wallet },
     { name: 'Payments', icon: CreditCard },
     { name: 'Alerts', icon: Bell },
+    { name: 'Communications', icon: MessageCircle },
     { name: 'System', icon: Database },
   ];
 
@@ -253,6 +272,22 @@ export default function SettingsHub() {
           setGatewayFeedback(gatewayError instanceof Error
             ? gatewayError.message
             : 'Only the IT department can manage payment gateway settings.');
+        }
+        try {
+          const twilioBody = await api.twilio.getConfig() as { data?: TwilioConfiguration };
+          if (twilioBody?.data) {
+            setTwilioConfig(twilioBody.data);
+            setTwilioCredentials((current) => ({
+              ...current,
+              from_number: twilioBody.data?.from_number ?? '',
+              enabled: twilioBody.data?.enabled ?? false,
+            }));
+          }
+        } catch (twilioError) {
+          setTwilioFeedbackIsError(true);
+          setTwilioFeedback(twilioError instanceof Error
+            ? twilioError.message
+            : 'Only the IT department can manage Twilio settings.');
         }
       } catch (error) {
         setMessageIsError(true);
@@ -397,6 +432,41 @@ export default function SettingsHub() {
       setGatewayFeedback(error instanceof Error ? error.message : 'Payment provider connection test failed.');
     } finally {
       setGatewayTestBusy(false);
+    }
+  };
+
+  const handleSaveTwilio = async () => {
+    setTwilioBusy(true);
+    setTwilioFeedback('');
+    setTwilioFeedbackIsError(false);
+    try {
+      const response = await api.twilio.saveConfig(twilioCredentials) as {
+        data?: TwilioConfiguration;
+        message?: string;
+      };
+      if (response.data) setTwilioConfig(response.data);
+      setTwilioCredentials((current) => ({ ...current, account_sid: '', auth_token: '' }));
+      setTwilioFeedback(response.message ?? 'Twilio settings saved.');
+    } catch (error) {
+      setTwilioFeedbackIsError(true);
+      setTwilioFeedback(error instanceof Error ? error.message : 'Unable to save Twilio settings.');
+    } finally {
+      setTwilioBusy(false);
+    }
+  };
+
+  const handleTestTwilio = async () => {
+    setTwilioTestBusy(true);
+    setTwilioFeedback('');
+    setTwilioFeedbackIsError(false);
+    try {
+      const response = await api.twilio.testConnection() as { message?: string };
+      setTwilioFeedback(response.message ?? 'Twilio account connection succeeded.');
+    } catch (error) {
+      setTwilioFeedbackIsError(true);
+      setTwilioFeedback(error instanceof Error ? error.message : 'Twilio connection test failed.');
+    } finally {
+      setTwilioTestBusy(false);
     }
   };
 
@@ -838,6 +908,88 @@ export default function SettingsHub() {
     </div>
   );
 
+  const renderCommunications = () => (
+    <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">SMS and voice provider</p>
+          <h3 className="mt-1 text-lg font-black text-slate-900">Twilio settings</h3>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
+            Configure the school Twilio account for attendance and administrative reminders. Credentials are encrypted on the server and never displayed after saving.
+          </p>
+        </div>
+        {twilioConfig && (
+          <span className={`rounded-full px-3 py-1.5 text-xs font-bold ${twilioConfig.enabled && twilioConfig.configured ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+            {twilioConfig.enabled && twilioConfig.configured ? 'Enabled' : 'Not enabled'}
+          </span>
+        )}
+      </div>
+      {twilioConfig ? (
+        <>
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="block text-xs font-bold text-slate-600">
+              Twilio Account SID {twilioConfig.account_sid_masked && <span className="font-normal text-slate-400">({twilioConfig.account_sid_masked})</span>}
+              <input
+                autoComplete="off"
+                value={twilioCredentials.account_sid}
+                onChange={(event) => setTwilioCredentials((current) => ({ ...current, account_sid: event.target.value.trim() }))}
+                placeholder={twilioConfig.configured ? 'Leave blank to keep saved SID' : 'AC...'}
+                className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900"
+              />
+            </label>
+            <label className="block text-xs font-bold text-slate-600">
+              Twilio Auth Token
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={twilioCredentials.auth_token}
+                onChange={(event) => setTwilioCredentials((current) => ({ ...current, auth_token: event.target.value }))}
+                placeholder={twilioConfig.configured ? 'Leave blank to keep saved token' : 'Enter Auth Token'}
+                className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900"
+              />
+            </label>
+            <label className="block text-xs font-bold text-slate-600">
+              Twilio sender number (E.164)
+              <input
+                type="tel"
+                value={twilioCredentials.from_number}
+                onChange={(event) => setTwilioCredentials((current) => ({ ...current, from_number: event.target.value.trim() }))}
+                placeholder="+260XXXXXXXXX"
+                className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900"
+              />
+            </label>
+            <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm font-bold text-slate-800">
+              <input
+                type="checkbox"
+                checked={twilioCredentials.enabled}
+                onChange={(event) => setTwilioCredentials((current) => ({ ...current, enabled: event.target.checked }))}
+                className="h-4 w-4 accent-emerald-700"
+              />
+              Enable sending SMS and voice calls
+            </label>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <button type="button" onClick={handleSaveTwilio} disabled={twilioBusy || twilioTestBusy} className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-4 py-2.5 text-xs font-black text-white disabled:opacity-60">
+              <Save className="h-3.5 w-3.5" />{twilioBusy ? 'Saving...' : 'Save Twilio settings'}
+            </button>
+            <button type="button" onClick={handleTestTwilio} disabled={twilioTestBusy || twilioBusy || !twilioConfig.configured} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-black text-slate-700 disabled:opacity-50">
+              <ShieldCheck className="h-3.5 w-3.5" />{twilioTestBusy ? 'Testing...' : 'Test account'}
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900">
+          {twilioFeedback || 'Twilio settings can be managed by the IT department and system administrators.'}
+        </p>
+      )}
+      {twilioFeedback && twilioConfig && (
+        <p role="status" className={`rounded-lg px-3 py-2 text-xs font-semibold ${twilioFeedbackIsError ? 'bg-rose-50 text-rose-800' : 'bg-emerald-50 text-emerald-800'}`}>
+          {twilioFeedback}
+        </p>
+      )}
+    </section>
+  );
+
   const renderSystem = () => (
     <div className="space-y-4">
       <div className="rounded-2xl border border-slate-200 bg-white p-4">
@@ -889,6 +1041,7 @@ export default function SettingsHub() {
               {activeTab === 'Finance' && renderFinance()}
               {activeTab === 'Payments' && renderPayments()}
               {activeTab === 'Alerts' && renderAlerts()}
+              {activeTab === 'Communications' && renderCommunications()}
               {activeTab === 'System' && renderSystem()}
             </>
           )}

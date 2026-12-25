@@ -15,6 +15,9 @@ type Assignment = {
   deadline_passed: boolean;
   maximum_grade: number;
   submission_type: string;
+  group_submission: boolean;
+  group_name: string;
+  group_leader_name: string;
   submitted_at: string | null;
   grade: number | null;
   feedback: string;
@@ -61,6 +64,7 @@ export default function StudentAssignmentsPage() {
                     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
                       <span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5" />{assignment.due_at ? new Date(assignment.due_at * 1000).toLocaleString() : 'No deadline'}</span>
                       <span>Maximum grade: {assignment.maximum_grade}</span>
+                      {assignment.group_submission && <span>{assignment.group_name ? `${assignment.group_name} · leader ${assignment.group_leader_name}` : 'Group submission · group not assigned'}</span>}
                       {assignment.submitted_at && <span>Submitted {new Date(assignment.submitted_at).toLocaleString()}</span>}
                     </div>
                     {assignment.grade !== null && <p className={`mt-2 inline-flex items-center gap-1 text-xs font-bold ${assignment.passed ? 'text-emerald-700' : 'text-amber-800'}`}>

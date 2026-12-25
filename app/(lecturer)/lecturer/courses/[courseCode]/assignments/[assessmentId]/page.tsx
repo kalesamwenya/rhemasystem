@@ -20,12 +20,15 @@ type Submission = {
   feedback: string | null;
   annotations: SubmissionAnnotation[];
   graded_at: string | null;
+  group_name?: string;
+  group_member_count?: number;
+  group_members?: string[];
 };
 
 type SubmissionResponse = {
   data?: {
     course: { id: string; course: string; cohort_name: string };
-    assignment: { id: number; name: string; maximum_grade: number };
+    assignment: { id: number; name: string; maximum_grade: number; group_submission?: boolean };
     submissions: Submission[];
   };
 };
@@ -91,12 +94,12 @@ export default function LecturerAssignmentSubmissionsPage() {
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[700px] text-left text-sm">
-                <thead className="bg-slate-50 text-[10px] font-black uppercase tracking-wider text-slate-500"><tr><th className="px-5 py-3">Student</th><th className="px-5 py-3">Student ID</th><th className="px-5 py-3">Submitted</th><th className="px-5 py-3">Mark</th><th className="px-5 py-3">Review</th></tr></thead>
+                <thead className="bg-slate-50 text-[10px] font-black uppercase tracking-wider text-slate-500"><tr><th className="px-5 py-3">{data.assignment.group_submission ? 'Group' : 'Student'}</th><th className="px-5 py-3">{data.assignment.group_submission ? 'Group leader' : 'Student ID'}</th><th className="px-5 py-3">Submitted</th><th className="px-5 py-3">Mark</th><th className="px-5 py-3">Review</th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {data.submissions.map((submission) => (
                     <tr key={submission.student_id} className="hover:bg-slate-50">
-                      <td className="px-5 py-4"><p className="font-bold text-slate-900">{submission.student_name}</p><p className="text-xs text-slate-500">{submission.email || 'No email recorded'}</p></td>
-                      <td className="px-5 py-4 font-mono text-xs text-slate-700">{submission.student_id}</td>
+                      <td className="px-5 py-4"><p className="font-bold text-slate-900">{submission.group_name || submission.student_name}</p>{submission.group_members?.length ? <p className="mt-1 text-xs text-slate-500">{submission.group_members.join(', ')}</p> : <p className="text-xs text-slate-500">{submission.email || 'No email recorded'}</p>}</td>
+                      <td className="px-5 py-4 text-xs text-slate-700">{data.assignment.group_submission ? `${submission.student_name} (${submission.student_id})` : <span className="font-mono">{submission.student_id}</span>}</td>
                       <td className="px-5 py-4 text-xs text-slate-600">{new Date(submission.submitted_at).toLocaleString()}</td>
                       <td className="px-5 py-4">{submission.grade === null ? <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800">Pending</span> : <span className="text-xs font-black text-emerald-800">{submission.grade} / {submission.maximum_grade}</span>}</td>
                       <td className="px-5 py-4"><button type="button" onClick={() => setSelected(submission)} className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white"><BookOpenCheck size={14} /> {submission.grade === null ? 'Read and mark' : 'Review / edit mark'}</button></td>
@@ -111,7 +114,9 @@ export default function LecturerAssignmentSubmissionsPage() {
         key={`${selected.student_id}-${selected.assignment_id}`}
         isOpen
         onClose={() => setSelected(null)}
-        studentName={selected.student_name}
+        studentName={selected.group_name
+          ? `${selected.group_name} · ${selected.group_member_count ?? 0} members (leader: ${selected.student_name})`
+          : selected.student_name}
         assignmentTitle={selected.assignment_name}
         assignmentContent={selected.submission_text}
         maximumGrade={data.assignment.maximum_grade}

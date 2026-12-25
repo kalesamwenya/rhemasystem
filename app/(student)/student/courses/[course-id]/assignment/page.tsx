@@ -53,6 +53,13 @@ type AssignmentRecord = {
   submission_text: string | null;
   submitted_at: string | null;
   submission_count: number;
+  group_submission: boolean;
+  group_id: number | null;
+  group_name: string;
+  group_leader_student_id: string;
+  group_leader_name: string;
+  is_group_leader: boolean;
+  group_members: { student_id: string; name: string }[];
   grading_rubric: { name: string; description: string; points: number }[];
   student_grade: number | null;
   lecturer_feedback: string;
@@ -324,10 +331,21 @@ export default function AssignmentSubmissionPage() {
     {error && <div role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800"><AlertCircle className="h-4 w-4" />{error}</div>}
     {notice && <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800"><CheckCircle className="h-4 w-4" />{notice}</div>}
     {saved && <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800"><CheckCircle className="h-4 w-4" />Submission saved to your student record.</div>}
+    {assignment.group_submission && <section className="rounded-2xl border border-blue-100 bg-blue-50 p-5">
+      <h2 className="text-sm font-black text-blue-950">{assignment.group_id ? assignment.group_name : 'Group not assigned'}</h2>
+      {assignment.group_id ? <>
+        <p className="mt-1 text-xs text-blue-900">Group leader: {assignment.group_leader_name || assignment.group_leader_student_id}</p>
+        <p className="mt-2 text-xs font-bold uppercase tracking-wide text-blue-900">Group members</p>
+        <ul className="mt-1 flex flex-wrap gap-2">
+          {assignment.group_members.map((member) => <li key={member.student_id} className="rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-700">{member.name}</li>)}
+        </ul>
+        {!assignment.is_group_leader && <p className="mt-3 text-xs font-semibold text-blue-950">Only the designated group leader can submit the shared work.</p>}
+      </> : <p className="mt-1 text-sm text-blue-900">Contact your lecturer to be assigned to a group before submitting this shared assignment.</p>}
+    </section>}
     {assignment.submitted_at && <p className="text-xs font-medium text-slate-500">Last submitted: {new Date(assignment.submitted_at).toLocaleString()}</p>}
     {assignment.submission_text && <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <div>
-        <h2 className="text-sm font-black text-slate-900">Your submission</h2>
+        <h2 className="text-sm font-black text-slate-900">{assignment.group_submission ? 'Group submission' : 'Your submission'}</h2>
         <p className="mt-1 text-xs text-slate-500">Submitted {assignment.submitted_at ? new Date(assignment.submitted_at).toLocaleString() : '—'}</p>
       </div>
       <div className="whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-4 text-sm leading-6 text-slate-700">
@@ -397,7 +415,13 @@ export default function AssignmentSubmissionPage() {
       <section className="space-y-4 rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center">
         <CreditCard className="mx-auto h-9 w-9 text-amber-700" />
         <div><h2 className="text-lg font-black text-slate-950">Payment required to submit</h2>
-          <p className="mt-2 text-sm leading-6 text-amber-950">{assignment.closed && assignment.submission_count === 0 ? 'The deadline has passed. Pay to make a late initial submission.' : 'Assignment resubmissions require a fee. Pay to unlock your next submission.'}</p>
+          <p className="mt-2 text-sm leading-6 text-amber-950">{assignment.group_submission
+            ? assignment.closed && assignment.submission_count === 0
+              ? 'The deadline has passed. The group leader pays once to unlock the group’s late initial submission.'
+              : 'The group leader pays once to unlock the group’s resubmission.'
+            : assignment.closed && assignment.submission_count === 0
+              ? 'The deadline has passed. Pay to make a late initial submission.'
+              : 'Assignment resubmissions require a fee. Pay to unlock your next submission.'}</p>
         </div>
         <p className="text-2xl font-black text-slate-950">{new Intl.NumberFormat('en-ZM', { style: 'currency', currency: assignment.payment_currency }).format(assignment.payment_amount)}</p>
         {assignment.payment_amount > 0 ? <button type="button" onClick={() => void payForSubmission()} disabled={paying || verifyingPayment} className="inline-flex items-center gap-2 rounded-xl bg-blue-900 px-5 py-3 text-xs font-black uppercase tracking-wider text-white disabled:opacity-50">
@@ -433,9 +457,13 @@ export default function AssignmentSubmissionPage() {
         </div>
       </form>
     ) : assignment.submission_count > 0 && assignment.student_grade === null ? (
-      <p className="rounded-2xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-600">Your submitted work is locked while your lecturer reviews it.</p>
+      <p className="rounded-2xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-600">{assignment.group_submission ? 'The group submission is locked while your lecturer reviews it.' : 'Your submitted work is locked while your lecturer reviews it.'}</p>
     ) : assignment.passed ? (
       <p className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-sm font-semibold text-emerald-900">You have passed this assignment. No resubmission is needed.</p>
+    ) : assignment.group_submission && !assignment.group_id ? (
+      <p className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">You cannot submit until your lecturer assigns you to a course group.</p>
+    ) : assignment.group_submission && !assignment.is_group_leader && assignment.submission_count > 0 ? (
+      <p className="rounded-2xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-600">If a resubmission is required, your group leader will submit it and pay any applicable fee once for the group.</p>
     ) : null}
   </div>;
 }
